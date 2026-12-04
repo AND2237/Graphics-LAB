@@ -51,19 +51,38 @@ const std::vector<Point2i>& CanvasWidget::plottedPixels() const
 
 void CanvasWidget::setCurrentPixel(const Point2i& pixel)
 {
-    m_currentPixel = pixel;
+    m_currentPixels = {pixel};
     update();
 }
 
 void CanvasWidget::clearCurrentPixel()
 {
-    m_currentPixel.reset();
-    update();
+    clearCurrentPixels();
 }
 
 std::optional<Point2i> CanvasWidget::currentPixel() const
 {
-    return m_currentPixel;
+    if (m_currentPixels.empty()) {
+        return std::nullopt;
+    }
+    return m_currentPixels.front();
+}
+
+void CanvasWidget::setCurrentPixels(const std::vector<Point2i>& pixels)
+{
+    m_currentPixels = pixels;
+    update();
+}
+
+void CanvasWidget::clearCurrentPixels()
+{
+    m_currentPixels.clear();
+    update();
+}
+
+const std::vector<Point2i>& CanvasWidget::currentPixels() const
+{
+    return m_currentPixels;
 }
 
 void CanvasWidget::setReferenceLine(const Point2d& start, const Point2d& end)
@@ -72,15 +91,31 @@ void CanvasWidget::setReferenceLine(const Point2d& start, const Point2d& end)
     update();
 }
 
+void CanvasWidget::setReferenceCircle(const Point2d& center, double radius)
+{
+    if (radius <= 0.0) {
+        m_referenceCircle.reset();
+    } else {
+        m_referenceCircle = ReferenceCircle{center, radius};
+    }
+    update();
+}
+
 void CanvasWidget::clearReferenceGeometry()
 {
     m_referenceLine.reset();
+    m_referenceCircle.reset();
     update();
 }
 
 bool CanvasWidget::hasReferenceLine() const
 {
     return m_referenceLine.has_value();
+}
+
+bool CanvasWidget::hasReferenceCircle() const
+{
+    return m_referenceCircle.has_value();
 }
 
 QPointF CanvasWidget::worldToScreen(const Point2d& world) const
@@ -175,7 +210,9 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/)
 
     // Numeric coordinate labels (adaptive interval to avoid overlap on small sizes)
     int labelStep = 1;
-    if (m.cellSize < 14.0) {
+    if (m.cellSize < 8.0) {
+        labelStep = 10;
+    } else if (m.cellSize < 14.0) {
         labelStep = 5;
     } else if (m.cellSize < 24.0) {
         labelStep = 2;
@@ -256,23 +293,36 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/)
         painter.setRenderHint(QPainter::Antialiasing, false);
     }
 
-    // Current / active pixel highlight (distinguished by color and inner frame/marker)
-    if (m_currentPixel.has_value()) {
-        const Point2i& active = *m_currentPixel;
-        if (static_cast<double>(active.x) >= m_worldBounds.xmin - 0.5 &&
-            static_cast<double>(active.x) <= m_worldBounds.xmax + 0.5 &&
-            static_cast<double>(active.y) >= m_worldBounds.ymin - 0.5 &&
-            static_cast<double>(active.y) <= m_worldBounds.ymax + 0.5) {
-            const QRectF cell = pixelCellRect(active, m).adjusted(inset, inset, -inset, -inset);
-            painter.setBrush(QColor(QStringLiteral("#F59E0B")));
-            painter.setPen(QPen(QColor(QStringLiteral("#92400E")), 2.0));
-            painter.drawRect(cell);
+    if (m_referenceCircle.has_value()) {
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QPointF centerScreen = worldToScreen(m_referenceCircle->center);
+        const double radiusPx = m_referenceCircle->radius * m.cellSize;
+        QPen refPen(QColor(QStringLiteral("#2563EB")), 1.75, Qt::DashLine);
+        painter.setPen(refPen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(centerScreen, radiusPx, radiusPx);
+        painter.setBrush(QColor(QStringLiteral("#2563EB")));
+        painter.drawEllipse(centerScreen, 3.0, 3.0);
+        painter.setRenderHint(QPainter::Antialiasing, false);
+    }
 
-            const double markerHalf = std::clamp(cell.width() * 0.16, 2.0, 4.5);
-            const QPointF c = cell.center();
-            painter.fillRect(QRectF(c.x() - markerHalf, c.y() - markerHalf,
-                                    markerHalf * 2.0, markerHalf * 2.0),
-                             QColor(QStringLiteral("#78350F")));
+    // Current / active pixels highlight (distinguished by color and inner frame/marker)
+    for (const Point2i& active : m_currentPixels) {
+        if (static_cast<double>(active.x) < m_worldBounds.xmin - 0.5 ||
+            static_cast<double>(active.x) > m_worldBounds.xmax + 0.5 ||
+            static_cast<double>(active.y) < m_worldBounds.ymin - 0.5 ||
+            static_cast<double>(active.y) > m_worldBounds.ymax + 0.5) {
+            continue;
         }
+        const QRectF cell = pixelCellRect(active, m).adjusted(inset, inset, -inset, -inset);
+        painter.setBrush(QColor(QStringLiteral("#F59E0B")));
+        painter.setPen(QPen(QColor(QStringLiteral("#92400E")), 2.0));
+        painter.drawRect(cell);
+
+        const double markerHalf = std::clamp(cell.width() * 0.16, 2.0, 4.5);
+        const QPointF c = cell.center();
+        painter.fillRect(QRectF(c.x() - markerHalf, c.y() - markerHalf,
+                                markerHalf * 2.0, markerHalf * 2.0),
+                         QColor(QStringLiteral("#78350F")));
     }
 }

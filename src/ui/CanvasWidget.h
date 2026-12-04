@@ -26,9 +26,15 @@ public:
     void clearCurrentPixel();
     std::optional<Point2i> currentPixel() const;
 
+    void setCurrentPixels(const std::vector<Point2i>& pixels);
+    void clearCurrentPixels();
+    const std::vector<Point2i>& currentPixels() const;
+
     void setReferenceLine(const Point2d& start, const Point2d& end);
+    void setReferenceCircle(const Point2d& center, double radius);
     void clearReferenceGeometry();
     bool hasReferenceLine() const;
+    bool hasReferenceCircle() const;
 
     QPointF worldToScreen(const Point2d& world) const;
     double cellSize() const;
@@ -47,11 +53,17 @@ private:
         double gridBottom = 0.0;
     };
 
+    struct ReferenceCircle {
+        Point2d center;
+        double radius = 0.0;
+    };
+
     ViewportMetrics computeMetrics() const;
     QRectF pixelCellRect(const Point2i& pixel, const ViewportMetrics& metrics) const;
 
     Rect2d m_worldBounds{-10.0, -10.0, 10.0, 10.0};
     std::vector<Point2i> m_plottedPixels;
-    std::optional<Point2i> m_currentPixel;
+    std::vector<Point2i> m_currentPixels;
     std::optional<std::pair<Point2d, Point2d>> m_referenceLine;
+    std::optional<ReferenceCircle> m_referenceCircle;
 };

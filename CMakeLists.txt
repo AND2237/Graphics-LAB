@@ -15,6 +15,8 @@ set(GRAPHICS_LAB_UI_SOURCES
     src/core/TraceTypes.h
     src/core/raster/LineAlgorithms.h
     src/core/raster/LineAlgorithms.cpp
+    src/core/raster/CircleAlgorithms.h
+    src/core/raster/CircleAlgorithms.cpp
     src/app/MainWindow.h
     src/app/MainWindow.cpp
     src/ui/CanvasWidget.h
@@ -23,6 +25,8 @@ set(GRAPHICS_LAB_UI_SOURCES
     src/ui/PlaybackBar.cpp
     src/ui/workspaces/LineDrawingWorkspace.h
     src/ui/workspaces/LineDrawingWorkspace.cpp
+    src/ui/workspaces/CircleDrawingWorkspace.h
+    src/ui/workspaces/CircleDrawingWorkspace.cpp
     src/ui/workspaces/DashboardPage.h
     src/ui/workspaces/DashboardPage.cpp
     src/ui/workspaces/PlaceholderPage.h

@@ -1,22 +1,27 @@
 #include "app/MainWindow.h"
 #include "core/GeometryTypes.h"
 #include "core/TraceTypes.h"
+#include "core/raster/CircleAlgorithms.h"
 #include "core/raster/LineAlgorithms.h"
 #include "ui/CanvasWidget.h"
 #include "ui/PlaybackBar.h"
+#include "ui/workspaces/CircleDrawingWorkspace.h"
 #include "ui/workspaces/LineDrawingWorkspace.h"
 
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QtTest/QtTest>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 #include <utility>
 #include <vector>
@@ -70,6 +75,16 @@ private slots:
     void bresenhamLineAlgorithm();
     void lineGeneralProperties();
     void lineWorkspaceIntegration();
+
+    // WP-4 Circle algorithms & workspace integration
+    void circleSymmetry();
+    void circleDirectCartesian();
+    void circlePolar();
+    void circleIncrementalPolar();
+    void circlePolarEdgeCases();
+    void circleMidpoint();
+    void circleBresenham();
+    void circleWorkspaceIntegration();
 };
 
 void SmokeTest::windowLaunchesWithDashboard()
@@ -312,6 +327,16 @@ void SmokeTest::canvasWidgetCoordinatesAndRendering()
     canvas.setCurrentPixel(Point2i{2, 2});
     canvas.setReferenceLine(Point2d{0.0, 0.0}, Point2d{2.0, 2.0});
     QVERIFY(!canvas.grab().isNull());
+
+    canvas.setCurrentPixels({{1, 2}, {-1, 2}, {2, 1}, {-2, 1}});
+    QCOMPARE(static_cast<int>(canvas.currentPixels().size()), 4);
+    canvas.setReferenceCircle(Point2d{0.0, 0.0}, 2.0);
+    QVERIFY(canvas.hasReferenceCircle());
+    QVERIFY(!canvas.grab().isNull());
+
+    canvas.clearCurrentPixels();
+    QVERIFY(canvas.currentPixels().empty());
+    QCOMPARE(static_cast<int>(canvas.plottedPixels().size()), 3);
 
     canvas.resize(400, 620);
     QApplication::processEvents();
@@ -573,6 +598,300 @@ void SmokeTest::lineWorkspaceIntegration()
     QCOMPARE(workspace->currentTrace().steps.front().pixel, (Point2i{-3, 4}));
     QCOMPARE(workspace->currentTrace().steps.back().pixel, (Point2i{2, -1}));
     QVERIFY(canvas->hasReferenceLine());
+}
+
+void SmokeTest::circleSymmetry()
+{
+    const std::vector<Point2i> originPts = generateSymmetricCirclePoints({2, 5}, {0, 0});
+    const std::vector<Point2i> expectedOrigin = {
+        {2, 5}, {5, 2}, {-2, 5}, {-5, 2}, {2, -5}, {5, -2}, {-2, -5}, {-5, -2}
+    };
+    QCOMPARE(originPts, expectedOrigin);
+
+    const std::vector<Point2i> translated = generateSymmetricCirclePoints({2, 5}, {3, -2});
+    const std::vector<Point2i> expectedTranslated = {
+        {5, 3}, {8, 0}, {1, 3}, {-2, 0}, {5, -7}, {8, -4}, {1, -7}, {-2, -4}
+    };
+    QCOMPARE(translated, expectedTranslated);
+
+    // Axis and diagonal duplicates removed
+    const std::vector<Point2i> axisPts = generateSymmetricCirclePoints({0, 5}, {0, 0});
+    QCOMPARE(static_cast<int>(axisPts.size()), 4);
+
+    const std::vector<Point2i> diagPts = generateSymmetricCirclePoints({4, 4}, {0, 0});
+    QCOMPARE(static_cast<int>(diagPts.size()), 4);
+}
+
+void SmokeTest::circleDirectCartesian()
+{
+    const CircleTrace trace = generateDirectCartesianCircle({0, 0}, 5);
+    QCOMPARE(trace.algorithm, CircleAlgorithm::DirectCartesian);
+    QCOMPARE(trace.stepCount(), 6);
+
+    const int expectedRoundedY[] = {5, 5, 5, 4, 3, 0};
+    const double expectedCalcY[] = {5.000, 4.899, 4.583, 4.000, 3.000, 0.000};
+    std::set<std::pair<int, int>> cumulativeUnique;
+
+    for (int i = 0; i < trace.stepCount(); ++i) {
+        const CircleStep& s = trace.steps[static_cast<std::size_t>(i)];
+        QCOMPARE(s.localPoint.x, i);
+        QCOMPARE(s.localPoint.y, expectedRoundedY[i]);
+        QVERIFY(s.calculatedY.has_value());
+        QCOMPARE(QString::number(*s.calculatedY, 'f', 3),
+                 QString::number(expectedCalcY[i], 'f', 3));
+        QVERIFY(!s.activePixels.empty());
+        for (const Point2i& p : s.plottedPixels) {
+            QVERIFY(cumulativeUnique.insert({p.x, p.y}).second);
+        }
+    }
+
+    const CircleTrace translated = generateDirectCartesianCircle({3, -2}, 5);
+    QCOMPARE(translated.center, (Point2i{3, -2}));
+    QVERIFY(std::find(translated.steps[0].activePixels.begin(),
+                      translated.steps[0].activePixels.end(),
+                      Point2i{3, 3}) != translated.steps[0].activePixels.end());
+}
+
+void SmokeTest::circlePolar()
+{
+    const CircleTrace cardinal = generatePolarCircle({0, 0}, 5, 90.0);
+    QCOMPARE(cardinal.algorithm, CircleAlgorithm::Polar);
+    QCOMPARE(cardinal.stepCount(), 4);
+    QCOMPARE(cardinal.steps[0].activePixels.front(), (Point2i{5, 0}));
+    QCOMPARE(cardinal.steps[1].activePixels.front(), (Point2i{0, 5}));
+    QCOMPARE(cardinal.steps[2].activePixels.front(), (Point2i{-5, 0}));
+    QCOMPARE(cardinal.steps[3].activePixels.front(), (Point2i{0, -5}));
+
+    // 30-degree std::lround consistency check for r=5
+    const CircleTrace deg30 = generatePolarCircle({0, 0}, 5, 30.0);
+    QCOMPARE(deg30.stepCount(), 12);
+    QCOMPARE(deg30.steps[1].localPoint.x,
+             static_cast<int>(std::lround(*deg30.steps[1].calculatedX)));
+    QCOMPARE(deg30.steps[1].localPoint.y,
+             static_cast<int>(std::lround(*deg30.steps[1].calculatedY)));
+
+    // Dense sampling deduplicates repeated pixels from plottedPixels
+    const CircleTrace dense = generatePolarCircle({0, 0}, 5, 5.0);
+    QCOMPARE(dense.stepCount(), 72);
+    std::set<std::pair<int, int>> seen;
+    int totalPlotted = 0;
+    for (const CircleStep& s : dense.steps) {
+        totalPlotted += static_cast<int>(s.plottedPixels.size());
+        for (const Point2i& p : s.plottedPixels) {
+            QVERIFY(seen.insert({p.x, p.y}).second);
+        }
+    }
+    QVERIFY(totalPlotted < dense.stepCount());
+}
+
+void SmokeTest::circleIncrementalPolar()
+{
+    const CircleTrace cardinal = generateIncrementalPolarCircle({0, 0}, 5, 90.0);
+    QCOMPARE(cardinal.algorithm, CircleAlgorithm::IncrementalPolar);
+    QCOMPARE(cardinal.stepCount(), 4);
+    QCOMPARE(cardinal.steps[0].activePixels.front(), (Point2i{5, 0}));
+    QCOMPARE(cardinal.steps[1].activePixels.front(), (Point2i{0, 5}));
+    QCOMPARE(cardinal.steps[2].activePixels.front(), (Point2i{-5, 0}));
+    QCOMPARE(cardinal.steps[3].activePixels.front(), (Point2i{0, -5}));
+
+    // Verify floating-point radius preservation across 72 incremental rotation steps
+    const CircleTrace dense = generateIncrementalPolarCircle({0, 0}, 8, 5.0);
+    QCOMPARE(dense.stepCount(), 72);
+    const CircleStep& last = dense.steps.back();
+    QVERIFY(last.calculatedX.has_value() && last.calculatedY.has_value());
+    const double finalRadius = std::hypot(*last.calculatedX, *last.calculatedY);
+    QVERIFY(std::abs(finalRadius - 8.0) < 1e-6);
+}
+
+void SmokeTest::circlePolarEdgeCases()
+{
+    const double invalidAngles[] = {
+        0.0,
+        -5.0,
+        0.01,
+        0.049,
+        360.1,
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity()
+    };
+
+    for (double angle : invalidAngles) {
+        const CircleTrace polar = generatePolarCircle({0, 0}, 5, angle);
+        const CircleTrace incPolar = generateIncrementalPolarCircle({0, 0}, 5, angle);
+        QVERIFY(!polar.isValid());
+        QVERIFY(polar.isEmpty());
+        QVERIFY(!incPolar.isValid());
+        QVERIFY(incPolar.isEmpty());
+    }
+
+    // Boundary 0.05 degrees must produce a complete 7200-sample revolution up to 359.95 deg
+    const CircleTrace minPolar = generatePolarCircle({0, 0}, 5, 0.05);
+    const CircleTrace minInc = generateIncrementalPolarCircle({0, 0}, 5, 0.05);
+    QVERIFY(minPolar.isValid());
+    QVERIFY(minInc.isValid());
+    QCOMPARE(minPolar.stepCount(), 7200);
+    QCOMPARE(minInc.stepCount(), 7200);
+    QVERIFY(std::abs(*minPolar.steps.back().angleDegrees - 359.95) < 1e-6);
+    QVERIFY(std::abs(*minInc.steps.back().angleDegrees - 359.95) < 1e-6);
+
+    // Consistent sample count across valid step sizes including UI minimum (0.5 deg)
+    const double validAngles[] = {0.5, 5.0, 45.0, 90.0};
+    for (double angle : validAngles) {
+        const CircleTrace polar = generatePolarCircle({0, 0}, 8, angle);
+        const CircleTrace incPolar = generateIncrementalPolarCircle({0, 0}, 8, angle);
+        QCOMPARE(polar.stepCount(), incPolar.stepCount());
+        QVERIFY(*polar.steps.back().angleDegrees + angle >= 360.0 - 1e-9);
+    }
+}
+
+void SmokeTest::circleMidpoint()
+{
+    // Lecture Example 1: r = 5
+    const CircleTrace r5 = generateMidpointCircle({0, 0}, 5);
+    QCOMPARE(r5.algorithm, CircleAlgorithm::Midpoint);
+    QCOMPARE(r5.initialDecisionParameter, static_cast<std::int64_t>(-4));
+    QCOMPARE(r5.stepCount(), 4);
+
+    const Point2i pts5[] = {{0, 5}, {1, 5}, {2, 5}, {3, 4}};
+    const std::int64_t pBefore5[] = {-4, -1, 4, 3};
+    const std::int64_t pAfter5[] = {-1, 4, 3, 6};
+    const CircleMove moves5[] = {
+        CircleMove::East, CircleMove::East, CircleMove::SouthEast, CircleMove::SouthEast
+    };
+    for (int i = 0; i < 4; ++i) {
+        const CircleStep& s = r5.steps[static_cast<std::size_t>(i)];
+        QCOMPARE(s.localPoint, pts5[i]);
+        QCOMPARE(*s.decisionBefore, pBefore5[i]);
+        QCOMPARE(*s.decisionAfter, pAfter5[i]);
+        QCOMPARE(s.movement, moves5[i]);
+    }
+
+    // Lecture Example 2: r = 8
+    const CircleTrace r8 = generateMidpointCircle({0, 0}, 8);
+    QCOMPARE(r8.initialDecisionParameter, static_cast<std::int64_t>(-7));
+    QCOMPARE(r8.stepCount(), 6);
+
+    const Point2i pts8[] = {{0, 8}, {1, 8}, {2, 8}, {3, 7}, {4, 7}, {5, 6}};
+    const std::int64_t pBefore8[] = {-7, -4, 1, -6, 3, 2};
+    const std::int64_t pAfter8[] = {-4, 1, -6, 3, 2, 5};
+    const CircleMove moves8[] = {
+        CircleMove::East, CircleMove::East, CircleMove::SouthEast,
+        CircleMove::East, CircleMove::SouthEast, CircleMove::SouthEast
+    };
+    for (int i = 0; i < 6; ++i) {
+        const CircleStep& s = r8.steps[static_cast<std::size_t>(i)];
+        QCOMPARE(s.localPoint, pts8[i]);
+        QCOMPARE(*s.decisionBefore, pBefore8[i]);
+        QCOMPARE(*s.decisionAfter, pAfter8[i]);
+        QCOMPARE(s.movement, moves8[i]);
+    }
+    QCOMPARE(r8.steps.back().localPoint, (Point2i{5, 6}));
+}
+
+void SmokeTest::circleBresenham()
+{
+    const CircleTrace r5 = generateBresenhamCircle({0, 0}, 5);
+    QCOMPARE(r5.algorithm, CircleAlgorithm::Bresenham);
+    QCOMPARE(r5.initialDecisionParameter, static_cast<std::int64_t>(-7));
+    QCOMPARE(r5.stepCount(), 4);
+
+    const Point2i pts5[] = {{0, 5}, {1, 5}, {2, 5}, {3, 4}};
+    const std::int64_t dBefore5[] = {-7, -1, 9, 7};
+    const std::int64_t dAfter5[] = {-1, 9, 7, 13};
+    const CircleMove moves5[] = {
+        CircleMove::East, CircleMove::East, CircleMove::SouthEast, CircleMove::SouthEast
+    };
+    for (int i = 0; i < 4; ++i) {
+        const CircleStep& s = r5.steps[static_cast<std::size_t>(i)];
+        QCOMPARE(s.localPoint, pts5[i]);
+        QCOMPARE(*s.decisionBefore, dBefore5[i]);
+        QCOMPARE(*s.decisionAfter, dAfter5[i]);
+        QCOMPARE(s.movement, moves5[i]);
+    }
+}
+
+void SmokeTest::circleWorkspaceIntegration()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* navRaster = window.findChild<QPushButton*>(QStringLiteral("navBtnRasterization"));
+    QVERIFY(navRaster != nullptr);
+    QTest::mouseClick(navRaster, Qt::LeftButton);
+    QCOMPARE(window.currentPage(), MainWindow::PageId::Rasterization);
+
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("rasterizationTabs"));
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->count(), 2);
+
+    // Tab 0: Line Drawing remains operational
+    auto* lineWs = tabs->widget(0)->findChild<LineDrawingWorkspace*>(QStringLiteral("lineDrawingWorkspace"));
+    if (!lineWs) {
+        lineWs = qobject_cast<LineDrawingWorkspace*>(tabs->widget(0));
+    }
+    QVERIFY(lineWs != nullptr);
+    QVERIFY(lineWs->hasValidTrace());
+
+    // Switch to Tab 1: Circle Drawing
+    tabs->setCurrentIndex(1);
+    auto* circleWs = qobject_cast<CircleDrawingWorkspace*>(tabs->widget(1));
+    QVERIFY(circleWs != nullptr);
+
+    auto* algoCombo = circleWs->findChild<QComboBox*>(QStringLiteral("comboCircleAlgorithm"));
+    auto* xcSpin = circleWs->findChild<QSpinBox*>(QStringLiteral("spinCircleXc"));
+    auto* ycSpin = circleWs->findChild<QSpinBox*>(QStringLiteral("spinCircleYc"));
+    auto* rSpin = circleWs->findChild<QSpinBox*>(QStringLiteral("spinCircleRadius"));
+    auto* angleSpin = circleWs->findChild<QDoubleSpinBox*>(QStringLiteral("spinCircleDeltaTheta"));
+    auto* runBtn = circleWs->findChild<QPushButton*>(QStringLiteral("btnRunCircleAlgorithm"));
+    QVERIFY(algoCombo && xcSpin && ycSpin && rSpin && angleSpin && runBtn);
+
+    CanvasWidget* canvas = circleWs->canvas();
+    PlaybackBar* playback = circleWs->playbackBar();
+    QTableWidget* table = circleWs->stepTable();
+    QVERIFY(canvas && playback && table);
+
+    // Default Midpoint r=8 (0,0)
+    QCOMPARE(circleWs->selectedAlgorithm(), CircleAlgorithm::Midpoint);
+    QVERIFY(circleWs->hasValidTrace());
+    QVERIFY(!angleSpin->isEnabled());
+    QCOMPARE(table->rowCount(), 6);
+    QCOMPARE(static_cast<int>(canvas->currentPixels().size()), 4);
+    QVERIFY(canvas->hasReferenceCircle());
+
+    // Table selection highlights 8 symmetric active pixels on step 4 (4,7)
+    table->selectRow(4);
+    QApplication::processEvents();
+    QCOMPARE(playback->currentStep(), 4);
+    QCOMPARE(static_cast<int>(canvas->currentPixels().size()), 8);
+
+    // Switching algorithm invalidates trace and toggles angular control for Polar methods
+    for (int idx = 0; idx < 5; ++idx) {
+        algoCombo->setCurrentIndex(idx);
+        QVERIFY(!circleWs->hasValidTrace());
+        QCOMPARE(table->rowCount(), 0);
+
+        const bool expectAngle = (idx == 1 || idx == 2);
+        QCOMPARE(angleSpin->isEnabled(), expectAngle);
+
+        QTest::mouseClick(runBtn, Qt::LeftButton);
+        QVERIFY(circleWs->hasValidTrace());
+        QVERIFY(table->rowCount() > 0);
+    }
+
+    // Center & radius update
+    algoCombo->setCurrentIndex(3); // Midpoint
+    xcSpin->setValue(3);
+    ycSpin->setValue(-2);
+    rSpin->setValue(5);
+    QVERIFY(!circleWs->hasValidTrace());
+
+    QTest::mouseClick(runBtn, Qt::LeftButton);
+    QVERIFY(circleWs->hasValidTrace());
+    QCOMPARE(circleWs->currentTrace().center, (Point2i{3, -2}));
+    QCOMPARE(circleWs->currentTrace().radius, 5);
+    QCOMPARE(table->rowCount(), 4);
 }
 
 QTEST_MAIN(SmokeTest)

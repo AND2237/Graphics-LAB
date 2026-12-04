@@ -111,3 +111,65 @@ struct LineTrace {
         return &steps[static_cast<std::size_t>(index)];
     }
 };
+
+enum class CircleAlgorithm {
+    DirectCartesian = 0,
+    Polar,
+    IncrementalPolar,
+    Midpoint,
+    Bresenham
+};
+
+enum class CircleMove {
+    Start = 0,
+    East,
+    SouthEast,
+    CartesianSample,
+    PolarSample,
+    IncrementalRotation
+};
+
+struct CircleStep {
+    int stepIndex = 0;
+    Point2i localPoint;
+    std::optional<double> calculatedX;
+    std::optional<double> calculatedY;
+    std::optional<double> angleDegrees;
+    std::optional<std::int64_t> decisionBefore;
+    std::optional<std::int64_t> decisionAfter;
+    CircleMove movement = CircleMove::Start;
+    std::vector<Point2i> activePixels;
+    std::vector<Point2i> plottedPixels;
+};
+
+struct CircleTrace {
+    CircleAlgorithm algorithm = CircleAlgorithm::Midpoint;
+    Point2i center;
+    int radius = 0;
+    double deltaThetaDegrees = 0.0;
+    std::int64_t initialDecisionParameter = 0;
+    std::vector<CircleStep> steps;
+
+    bool isEmpty() const noexcept
+    {
+        return steps.empty();
+    }
+
+    bool isValid() const noexcept
+    {
+        return !steps.empty();
+    }
+
+    int stepCount() const noexcept
+    {
+        return static_cast<int>(steps.size());
+    }
+
+    const CircleStep* stepAt(int index) const noexcept
+    {
+        if (index < 0 || index >= stepCount()) {
+            return nullptr;
+        }
+        return &steps[static_cast<std::size_t>(index)];
+    }
+};

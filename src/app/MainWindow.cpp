@@ -1,5 +1,6 @@
 #include "app/MainWindow.h"
 
+#include "ui/workspaces/CircleDrawingWorkspace.h"
 #include "ui/workspaces/DashboardPage.h"
 #include "ui/workspaces/LineDrawingWorkspace.h"
 #include "ui/workspaces/PlaceholderPage.h"
@@ -11,6 +12,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QStackedWidget>
+#include <QTabWidget>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -107,13 +109,24 @@ void MainWindow::setupUi()
          tr("Overview of available computer graphics laboratories")},
         QStringLiteral("navBtnDashboard"));
 
-    auto* rasterPage = new LineDrawingWorkspace(m_stackedWidget);
+    auto* rasterContainer = new QWidget(m_stackedWidget);
+    rasterContainer->setObjectName(QStringLiteral("rasterizationContainer"));
+    auto* rasterLayout = new QVBoxLayout(rasterContainer);
+    rasterLayout->setContentsMargins(0, 8, 0, 0);
+    rasterLayout->setSpacing(0);
+
+    auto* rasterTabs = new QTabWidget(rasterContainer);
+    rasterTabs->setObjectName(QStringLiteral("rasterizationTabs"));
+    rasterTabs->addTab(new LineDrawingWorkspace(rasterTabs), tr("Line Drawing"));
+    rasterTabs->addTab(new CircleDrawingWorkspace(rasterTabs), tr("Circle Drawing"));
+    rasterLayout->addWidget(rasterTabs);
+
     registerPage(
         PageId::Rasterization,
-        rasterPage,
+        rasterContainer,
         {tr("Rasterization Lab"),
          tr("Rasterization Lab"),
-         tr("Line rasterization workspace — DDA & Bresenham")},
+         tr("Line and circle scan-conversion workspaces")},
         QStringLiteral("navBtnRasterization"));
 
     auto* transformPage = new PlaceholderPage(
@@ -523,12 +536,48 @@ void MainWindow::applyStyleSheet()
         }
 
         QWidget#canvasTraceDemoPage,
-        QWidget#lineDrawingWorkspace {
+        QWidget#rasterizationContainer,
+        QWidget#lineDrawingWorkspace,
+        QWidget#circleDrawingWorkspace {
             background-color: #F4F6F9;
+        }
+
+        QTabWidget#rasterizationTabs::pane {
+            border: none;
+            background-color: #F4F6F9;
+        }
+
+        QTabWidget#rasterizationTabs > QTabBar {
+            margin-left: 20px;
+            margin-right: 20px;
+        }
+
+        QTabWidget#rasterizationTabs QTabBar::tab {
+            background-color: #E7EEF4;
+            color: #364759;
+            border: 1px solid #CFD9E3;
+            border-bottom: none;
+            border-top-left-radius: 6px;
+            border-top-right-radius: 6px;
+            padding: 8px 18px;
+            margin-right: 4px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        QTabWidget#rasterizationTabs QTabBar::tab:selected {
+            background-color: #FFFFFF;
+            color: #0F2338;
+            border-color: #DCE3EC;
+        }
+
+        QTabWidget#rasterizationTabs QTabBar::tab:hover:!selected {
+            background-color: #DCE7F0;
         }
 
         QFrame#demoBannerCard,
         QFrame#lineControlCard,
+        QFrame#circleControlCard,
         QFrame#demoCanvasCard,
         QFrame#stepInfoCard,
         QFrame#stepTableCard {
@@ -544,7 +593,10 @@ void MainWindow::applyStyleSheet()
         }
 
         QWidget#lineDrawingWorkspace QComboBox,
-        QWidget#lineDrawingWorkspace QSpinBox {
+        QWidget#lineDrawingWorkspace QSpinBox,
+        QWidget#circleDrawingWorkspace QComboBox,
+        QWidget#circleDrawingWorkspace QSpinBox,
+        QWidget#circleDrawingWorkspace QDoubleSpinBox {
             background-color: #FFFFFF;
             color: #0F2338;
             border: 1px solid #CBD5E1;
@@ -553,14 +605,16 @@ void MainWindow::applyStyleSheet()
             font-size: 12px;
         }
 
-        QWidget#lineDrawingWorkspace QComboBox QAbstractItemView {
+        QWidget#lineDrawingWorkspace QComboBox QAbstractItemView,
+        QWidget#circleDrawingWorkspace QComboBox QAbstractItemView {
             background-color: #FFFFFF;
             color: #0F2338;
             selection-background-color: #D7ECEF;
             selection-color: #0F2338;
         }
 
-        QPushButton#btnRunAlgorithm {
+        QPushButton#btnRunAlgorithm,
+        QPushButton[runAction="true"] {
             background-color: #1A6B7C;
             color: #FFFFFF;
             border: none;
@@ -570,7 +624,8 @@ void MainWindow::applyStyleSheet()
             font-weight: 600;
         }
 
-        QPushButton#btnRunAlgorithm:hover {
+        QPushButton#btnRunAlgorithm:hover,
+        QPushButton[runAction="true"]:hover {
             background-color: #145360;
         }
 
