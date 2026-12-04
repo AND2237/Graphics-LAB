@@ -1,0 +1,534 @@
+#include "app/MainWindow.h"
+
+#include "ui/workspaces/DashboardPage.h"
+#include "ui/workspaces/PlaceholderPage.h"
+
+#include <QButtonGroup>
+#include <QEvent>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QStackedWidget>
+#include <QVBoxLayout>
+#include <QWidget>
+
+MainWindow::MainWindow(QWidget* parent)
+    : QMainWindow(parent)
+{
+    setWindowTitle(tr("GRAPHICS LAB — Interactive Computer Graphics Laboratory"));
+    resize(1160, 740);
+    setMinimumSize(900, 580);
+
+    setupUi();
+    applyStyleSheet();
+    navigateTo(PageId::Dashboard);
+}
+
+MainWindow::PageId MainWindow::currentPage() const
+{
+    return m_currentPage;
+}
+
+void MainWindow::navigateTo(PageId page)
+{
+    const int id = static_cast<int>(page);
+    if (!m_pageMeta.contains(id)) {
+        return;
+    }
+
+    m_currentPage = page;
+    m_stackedWidget->setCurrentIndex(id);
+
+    if (QPushButton* btn = m_navButtons.value(id, nullptr)) {
+        btn->setChecked(true);
+    }
+
+    const PageMeta& meta = m_pageMeta[id];
+    m_headerTitleLabel->setText(meta.headerTitle);
+    m_headerSubtitleLabel->setText(meta.headerSubtitle);
+}
+
+void MainWindow::changeEvent(QEvent* event)
+{
+    QMainWindow::changeEvent(event);
+    if (event && event->type() == QEvent::LayoutDirectionChange) {
+        applyStyleSheet();
+    }
+}
+
+void MainWindow::setupUi()
+{
+    auto* central = new QWidget(this);
+    central->setObjectName(QStringLiteral("centralRoot"));
+    setCentralWidget(central);
+
+    auto* rootLayout = new QHBoxLayout(central);
+    rootLayout->setContentsMargins(0, 0, 0, 0);
+    rootLayout->setSpacing(0);
+
+    QWidget* sidebar = createSidebar();
+    rootLayout->addWidget(sidebar);
+
+    auto* rightPane = new QWidget(central);
+    rightPane->setObjectName(QStringLiteral("contentPane"));
+    auto* rightLayout = new QVBoxLayout(rightPane);
+    rightLayout->setContentsMargins(0, 0, 0, 0);
+    rightLayout->setSpacing(0);
+
+    rightLayout->addWidget(createHeader());
+
+    m_stackedWidget = new QStackedWidget(rightPane);
+    m_stackedWidget->setObjectName(QStringLiteral("mainStackedWidget"));
+    rightLayout->addWidget(m_stackedWidget, 1);
+
+    rootLayout->addWidget(rightPane, 1);
+
+    m_navGroup = new QButtonGroup(this);
+    m_navGroup->setExclusive(true);
+
+    m_dashboardPage = new DashboardPage(m_stackedWidget);
+    connect(m_dashboardPage, &DashboardPage::rasterizationRequested, this, [this]() {
+        navigateTo(PageId::Rasterization);
+    });
+    connect(m_dashboardPage, &DashboardPage::transformationsRequested, this, [this]() {
+        navigateTo(PageId::Transformations);
+    });
+    connect(m_dashboardPage, &DashboardPage::clippingRequested, this, [this]() {
+        navigateTo(PageId::Clipping);
+    });
+
+    registerPage(
+        PageId::Dashboard,
+        m_dashboardPage,
+        {tr("Dashboard"),
+         tr("Dashboard"),
+         tr("Overview of available computer graphics laboratories")},
+        QStringLiteral("navBtnDashboard"));
+
+    auto* rasterPage = new PlaceholderPage(
+        tr("Rasterization Lab"),
+        tr("Discrete scan-conversion workspace for lines, circles, and ellipses."),
+        {tr("Line rasterization: DDA and generalized Bresenham"),
+         tr("Circle rasterization: Direct Cartesian, Polar, Incremental Polar, Midpoint, Bresenham"),
+         tr("Ellipse rasterization: Direct, Parametric, Polar, and two-region Midpoint")},
+        m_stackedWidget);
+    connect(rasterPage, &PlaceholderPage::backToDashboardRequested, this, [this]() {
+        navigateTo(PageId::Dashboard);
+    });
+    registerPage(
+        PageId::Rasterization,
+        rasterPage,
+        {tr("Rasterization Lab"),
+         tr("Rasterization Lab"),
+         tr("Line, circle, and ellipse scan-conversion workspace")},
+        QStringLiteral("navBtnRasterization"));
+
+    auto* transformPage = new PlaceholderPage(
+        tr("Transformations Lab"),
+        tr("2D geometric transformations using 3x3 homogeneous matrices."),
+        {tr("Translation, Scaling, Rotation, Reflection, and Shearing"),
+         tr("Arbitrary pivot rotation and composite matrix multiplication order"),
+         tr("Before/after vertex coordinates and step-by-step matrix inspection")},
+        m_stackedWidget);
+    connect(transformPage, &PlaceholderPage::backToDashboardRequested, this, [this]() {
+        navigateTo(PageId::Dashboard);
+    });
+    registerPage(
+        PageId::Transformations,
+        transformPage,
+        {tr("Transformations Lab"),
+         tr("Transformations Lab"),
+         tr("2D homogeneous matrix transformations workspace")},
+        QStringLiteral("navBtnTransformations"));
+
+    auto* clippingPage = new PlaceholderPage(
+        tr("Clipping Lab"),
+        tr("Clipping algorithms and window-to-viewport coordinate mapping."),
+        {tr("Point-in-window, Cohen-Sutherland, and Liang-Barsky line clipping"),
+         tr("Sutherland-Hodgman polygon clipping against rectangular windows"),
+         tr("Window-to-viewport mapping with step-level boundary decisions")},
+        m_stackedWidget);
+    connect(clippingPage, &PlaceholderPage::backToDashboardRequested, this, [this]() {
+        navigateTo(PageId::Dashboard);
+    });
+    registerPage(
+        PageId::Clipping,
+        clippingPage,
+        {tr("Clipping Lab"),
+         tr("Clipping Lab"),
+         tr("Line/polygon clipping and viewing pipeline workspace")},
+        QStringLiteral("navBtnClipping"));
+
+    auto* learningPage = new PlaceholderPage(
+        tr("Learning & Analysis"),
+        tr("Cross-algorithm learning tools, bilingual preferences, and application information."),
+        {tr("Bilingual interface configuration (English / Persian) with RTL/LTR support"),
+         tr("Side-by-side method comparison and concept review checks"),
+         tr("Application version and academic reference summary")},
+        m_stackedWidget);
+    connect(learningPage, &PlaceholderPage::backToDashboardRequested, this, [this]() {
+        navigateTo(PageId::Dashboard);
+    });
+    registerPage(
+        PageId::LearningAnalysis,
+        learningPage,
+        {tr("Learning & Analysis"),
+         tr("Learning & Analysis"),
+         tr("Educational review, preferences, and application notes")},
+        QStringLiteral("navBtnLearningAnalysis"));
+
+    auto* sidebarLayout = qobject_cast<QVBoxLayout*>(sidebar->layout());
+    if (sidebarLayout) {
+        sidebarLayout->addStretch(1);
+
+        auto* footerSep = new QFrame(sidebar);
+        footerSep->setObjectName(QStringLiteral("sidebarSeparator"));
+        footerSep->setFrameShape(QFrame::HLine);
+        sidebarLayout->addWidget(footerSep);
+
+        auto* versionLabel = new QLabel(tr("Foundation Build • v0.1"), sidebar);
+        versionLabel->setObjectName(QStringLiteral("sidebarFooterLabel"));
+        sidebarLayout->addWidget(versionLabel);
+    }
+}
+
+QWidget* MainWindow::createSidebar()
+{
+    auto* sidebar = new QFrame(this);
+    sidebar->setObjectName(QStringLiteral("sidebar"));
+    sidebar->setFixedWidth(240);
+
+    auto* layout = new QVBoxLayout(sidebar);
+    layout->setContentsMargins(14, 18, 14, 16);
+    layout->setSpacing(6);
+
+    auto* brandTitle = new QLabel(tr("GRAPHICS LAB"), sidebar);
+    brandTitle->setObjectName(QStringLiteral("brandTitle"));
+
+    auto* brandSubtitle = new QLabel(tr("Interactive Computer Graphics Laboratory"), sidebar);
+    brandSubtitle->setObjectName(QStringLiteral("brandSubtitle"));
+    brandSubtitle->setWordWrap(true);
+
+    layout->addWidget(brandTitle);
+    layout->addWidget(brandSubtitle);
+    layout->addSpacing(10);
+
+    auto* topSep = new QFrame(sidebar);
+    topSep->setObjectName(QStringLiteral("sidebarSeparator"));
+    topSep->setFrameShape(QFrame::HLine);
+    layout->addWidget(topSep);
+    layout->addSpacing(8);
+
+    auto* navHeading = new QLabel(tr("NAVIGATION"), sidebar);
+    navHeading->setObjectName(QStringLiteral("sidebarSectionLabel"));
+    layout->addWidget(navHeading);
+    layout->addSpacing(2);
+
+    return sidebar;
+}
+
+QWidget* MainWindow::createHeader()
+{
+    auto* header = new QFrame(this);
+    header->setObjectName(QStringLiteral("appHeader"));
+    header->setMinimumHeight(68);
+
+    auto* layout = new QHBoxLayout(header);
+    layout->setContentsMargins(28, 12, 28, 12);
+    layout->setSpacing(12);
+
+    auto* titleGroup = new QVBoxLayout();
+    titleGroup->setContentsMargins(0, 0, 0, 0);
+    titleGroup->setSpacing(2);
+
+    m_headerTitleLabel = new QLabel(header);
+    m_headerTitleLabel->setObjectName(QStringLiteral("headerTitle"));
+
+    m_headerSubtitleLabel = new QLabel(header);
+    m_headerSubtitleLabel->setObjectName(QStringLiteral("headerSubtitle"));
+
+    titleGroup->addWidget(m_headerTitleLabel);
+    titleGroup->addWidget(m_headerSubtitleLabel);
+
+    auto* identityLabel = new QLabel(tr("GRAPHICS LAB"), header);
+    identityLabel->setObjectName(QStringLiteral("headerBadge"));
+
+    layout->addLayout(titleGroup, 1);
+    layout->addWidget(identityLabel, 0, Qt::AlignVCenter);
+
+    return header;
+}
+
+void MainWindow::registerPage(PageId id,
+                              QWidget* page,
+                              const PageMeta& meta,
+                              const QString& objectName)
+{
+    const int index = m_stackedWidget->addWidget(page);
+    Q_ASSERT(index == static_cast<int>(id));
+
+    m_pageMeta.insert(index, meta);
+
+    auto* sidebar = findChild<QFrame*>(QStringLiteral("sidebar"));
+    auto* sidebarLayout = sidebar ? qobject_cast<QVBoxLayout*>(sidebar->layout()) : nullptr;
+
+    QString buttonText = meta.navTitle;
+    buttonText.replace(QLatin1Char('&'), QStringLiteral("&&"));
+    auto* button = new QPushButton(buttonText, sidebar);
+    button->setObjectName(objectName);
+    button->setProperty("navButton", true);
+    button->setCheckable(true);
+    button->setCursor(Qt::PointingHandCursor);
+
+    m_navGroup->addButton(button, index);
+    m_navButtons.insert(index, button);
+
+    if (sidebarLayout) {
+        sidebarLayout->addWidget(button);
+    }
+
+    connect(button, &QPushButton::clicked, this, [this, id]() {
+        navigateTo(id);
+    });
+}
+
+void MainWindow::applyStyleSheet()
+{
+    const QString navAlign = isRightToLeft() ? QStringLiteral("right") : QStringLiteral("left");
+    const QString css = QStringLiteral(R"(
+        QWidget#centralRoot,
+        QWidget#contentPane,
+        QWidget#dashboardContainer,
+        QWidget#placeholderContainer,
+        QScrollArea#contentScrollArea {
+            background-color: #F4F6F9;
+            color: #1A2433;
+            font-family: "Segoe UI", sans-serif;
+        }
+
+        QFrame#sidebar {
+            background-color: #0F2338;
+            border: none;
+        }
+
+        QLabel#brandTitle {
+            color: #FFFFFF;
+            font-size: 16px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+        }
+
+        QLabel#brandSubtitle {
+            color: #9FB3C8;
+            font-size: 11px;
+        }
+
+        QFrame#sidebarSeparator {
+            background-color: #213A54;
+            max-height: 1px;
+            border: none;
+        }
+
+        QLabel#sidebarSectionLabel {
+            color: #7D97B2;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.8px;
+            padding: 2px 6px;
+        }
+
+        QPushButton[navButton="true"] {
+            background-color: transparent;
+            color: #D6E1EC;
+            border: none;
+            border-radius: 6px;
+            padding: 10px 12px;
+            text-align: %1;
+            font-size: 13px;
+            font-weight: 500;
+        })").arg(navAlign)
+        + QStringLiteral(R"(
+
+        QPushButton[navButton="true"]:hover {
+            background-color: #1A334D;
+            color: #FFFFFF;
+        }
+
+        QPushButton[navButton="true"]:checked {
+            background-color: #1A6B7C;
+            color: #FFFFFF;
+            font-weight: 600;
+        }
+
+        QLabel#sidebarFooterLabel {
+            color: #7D97B2;
+            font-size: 11px;
+            padding-top: 6px;
+        }
+
+        QFrame#appHeader {
+            background-color: #FFFFFF;
+            border-bottom: 1px solid #DCE3EC;
+        }
+
+        QLabel#headerTitle {
+            color: #0F2338;
+            font-size: 18px;
+            font-weight: 700;
+        }
+
+        QLabel#headerSubtitle {
+            color: #5A6B7F;
+            font-size: 12px;
+        }
+
+        QLabel#headerBadge {
+            background-color: #EAF2F5;
+            color: #1A6B7C;
+            border: 1px solid #C6DCE2;
+            border-radius: 4px;
+            padding: 4px 10px;
+            font-size: 11px;
+            font-weight: 700;
+        }
+
+        QFrame#heroCard {
+            background-color: #FFFFFF;
+            border: 1px solid #DCE3EC;
+            border-radius: 8px;
+        }
+
+        QLabel#heroBadge {
+            color: #1A6B7C;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.8px;
+        }
+
+        QLabel#heroTitle {
+            color: #0F2338;
+            font-size: 24px;
+            font-weight: 700;
+        }
+
+        QLabel#heroSubtitle {
+            color: #36506B;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        QLabel#heroDescription {
+            color: #4A5B6E;
+            font-size: 13px;
+        }
+
+        QLabel#sectionHeading {
+            color: #1A2433;
+            font-size: 15px;
+            font-weight: 700;
+        }
+
+        QFrame#labCard,
+        QFrame#infoCard,
+        QFrame#placeholderCard {
+            background-color: #FFFFFF;
+            border: 1px solid #DCE3EC;
+            border-radius: 8px;
+        }
+
+        QLabel#cardTag {
+            color: #1A6B7C;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.7px;
+        }
+
+        QLabel#cardTitle {
+            color: #0F2338;
+            font-size: 16px;
+            font-weight: 700;
+        }
+
+        QLabel#cardDescription {
+            color: #4A5B6E;
+            font-size: 13px;
+        }
+
+        QPushButton[cardAction="true"] {
+            background-color: #0F2338;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 6px;
+            padding: 9px 14px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        QPushButton[cardAction="true"]:hover {
+            background-color: #1A6B7C;
+        }
+
+        QPushButton[cardAction="true"]:pressed {
+            background-color: #145360;
+        }
+
+        QLabel#statusBadge {
+            background-color: #FEF3C7;
+            color: #92400E;
+            border: 1px solid #F5D08A;
+            border-radius: 4px;
+            padding: 4px 10px;
+            font-size: 11px;
+            font-weight: 700;
+        }
+
+        QLabel#placeholderTitle {
+            color: #0F2338;
+            font-size: 20px;
+            font-weight: 700;
+        }
+
+        QLabel#placeholderSummary {
+            color: #4A5B6E;
+            font-size: 13px;
+        }
+
+        QFrame#noticeBox {
+            background-color: #F8FAFC;
+            border: 1px solid #DCE3EC;
+            border-radius: 6px;
+        }
+
+        QLabel#noticeText {
+            color: #364759;
+            font-size: 13px;
+        }
+
+        QLabel#scopeHeading {
+            color: #1A2433;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        QLabel#scopeItem {
+            color: #4A5B6E;
+            font-size: 13px;
+        }
+
+        QPushButton#secondaryActionButton {
+            background-color: #EAF2F5;
+            color: #0F2338;
+            border: 1px solid #C6DCE2;
+            border-radius: 6px;
+            padding: 8px 16px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        QPushButton#secondaryActionButton:hover {
+            background-color: #DCEAF0;
+        }
+    )");
+    setStyleSheet(css);
+}

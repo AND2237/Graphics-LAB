@@ -1,0 +1,66 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(graphics_lab VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(CMAKE_AUTOMOC ON)
+
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+
+set(GRAPHICS_LAB_UI_SOURCES
+    src/app/MainWindow.h
+    src/app/MainWindow.cpp
+    src/ui/workspaces/DashboardPage.h
+    src/ui/workspaces/DashboardPage.cpp
+    src/ui/workspaces/PlaceholderPage.h
+    src/ui/workspaces/PlaceholderPage.cpp
+)
+
+qt_add_executable(graphics_lab WIN32
+    src/main.cpp
+    ${GRAPHICS_LAB_UI_SOURCES}
+)
+
+target_include_directories(graphics_lab PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+target_link_libraries(graphics_lab PRIVATE
+    Qt6::Widgets
+)
+
+if(MSVC)
+    target_compile_options(graphics_lab PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(graphics_lab PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+include(CTest)
+
+if(BUILD_TESTING)
+    find_package(Qt6 QUIET COMPONENTS Test)
+    if(Qt6Test_FOUND)
+        qt_add_executable(tst_smoke
+            tests/tst_smoke.cpp
+            ${GRAPHICS_LAB_UI_SOURCES}
+        )
+        target_include_directories(tst_smoke PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        )
+        target_link_libraries(tst_smoke PRIVATE
+            Qt6::Widgets
+            Qt6::Test
+        )
+        if(MSVC)
+            target_compile_options(tst_smoke PRIVATE /W4 /utf-8)
+        else()
+            target_compile_options(tst_smoke PRIVATE -Wall -Wextra -Wpedantic)
+        endif()
+        add_test(NAME smoke COMMAND tst_smoke)
+    else()
+        message(STATUS "Qt6::Test not found; skipping tst_smoke target.")
+    endif()
+endif()
