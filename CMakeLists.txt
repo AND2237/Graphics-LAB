@@ -11,8 +11,18 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 REQUIRED COMPONENTS Widgets)
 
 set(GRAPHICS_LAB_UI_SOURCES
+    src/core/GeometryTypes.h
+    src/core/TraceTypes.h
+    src/core/raster/LineAlgorithms.h
+    src/core/raster/LineAlgorithms.cpp
     src/app/MainWindow.h
     src/app/MainWindow.cpp
+    src/ui/CanvasWidget.h
+    src/ui/CanvasWidget.cpp
+    src/ui/PlaybackBar.h
+    src/ui/PlaybackBar.cpp
+    src/ui/workspaces/LineDrawingWorkspace.h
+    src/ui/workspaces/LineDrawingWorkspace.cpp
     src/ui/workspaces/DashboardPage.h
     src/ui/workspaces/DashboardPage.cpp
     src/ui/workspaces/PlaceholderPage.h

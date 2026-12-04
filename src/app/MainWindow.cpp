@@ -1,6 +1,7 @@
 #include "app/MainWindow.h"
 
 #include "ui/workspaces/DashboardPage.h"
+#include "ui/workspaces/LineDrawingWorkspace.h"
 #include "ui/workspaces/PlaceholderPage.h"
 
 #include <QButtonGroup>
@@ -106,22 +107,13 @@ void MainWindow::setupUi()
          tr("Overview of available computer graphics laboratories")},
         QStringLiteral("navBtnDashboard"));
 
-    auto* rasterPage = new PlaceholderPage(
-        tr("Rasterization Lab"),
-        tr("Discrete scan-conversion workspace for lines, circles, and ellipses."),
-        {tr("Line rasterization: DDA and generalized Bresenham"),
-         tr("Circle rasterization: Direct Cartesian, Polar, Incremental Polar, Midpoint, Bresenham"),
-         tr("Ellipse rasterization: Direct, Parametric, Polar, and two-region Midpoint")},
-        m_stackedWidget);
-    connect(rasterPage, &PlaceholderPage::backToDashboardRequested, this, [this]() {
-        navigateTo(PageId::Dashboard);
-    });
+    auto* rasterPage = new LineDrawingWorkspace(m_stackedWidget);
     registerPage(
         PageId::Rasterization,
         rasterPage,
         {tr("Rasterization Lab"),
          tr("Rasterization Lab"),
-         tr("Line, circle, and ellipse scan-conversion workspace")},
+         tr("Line rasterization workspace — DDA & Bresenham")},
         QStringLiteral("navBtnRasterization"));
 
     auto* transformPage = new PlaceholderPage(
@@ -528,6 +520,197 @@ void MainWindow::applyStyleSheet()
 
         QPushButton#secondaryActionButton:hover {
             background-color: #DCEAF0;
+        }
+
+        QWidget#canvasTraceDemoPage,
+        QWidget#lineDrawingWorkspace {
+            background-color: #F4F6F9;
+        }
+
+        QFrame#demoBannerCard,
+        QFrame#lineControlCard,
+        QFrame#demoCanvasCard,
+        QFrame#stepInfoCard,
+        QFrame#stepTableCard {
+            background-color: #FFFFFF;
+            border: 1px solid #DCE3EC;
+            border-radius: 8px;
+        }
+
+        QLabel#inputFieldLabel {
+            color: #364759;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        QWidget#lineDrawingWorkspace QComboBox,
+        QWidget#lineDrawingWorkspace QSpinBox {
+            background-color: #FFFFFF;
+            color: #0F2338;
+            border: 1px solid #CBD5E1;
+            border-radius: 5px;
+            padding: 4px 8px;
+            font-size: 12px;
+        }
+
+        QWidget#lineDrawingWorkspace QComboBox QAbstractItemView {
+            background-color: #FFFFFF;
+            color: #0F2338;
+            selection-background-color: #D7ECEF;
+            selection-color: #0F2338;
+        }
+
+        QPushButton#btnRunAlgorithm {
+            background-color: #1A6B7C;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 6px;
+            padding: 7px 14px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        QPushButton#btnRunAlgorithm:hover {
+            background-color: #145360;
+        }
+
+        QLabel#lblTraceSummary {
+            color: #36506B;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        QLabel#lblStepExplanation {
+            color: #364759;
+            font-size: 12px;
+            background-color: #F8FAFC;
+            border: 1px solid #E2E8F0;
+            border-radius: 6px;
+            padding: 8px 10px;
+        }
+
+        QLabel#demoTitle {
+            color: #0F2338;
+            font-size: 16px;
+            font-weight: 700;
+        }
+
+        QLabel#demoSubtitle,
+        QLabel#legendText {
+            color: #4A5B6E;
+            font-size: 12px;
+        }
+
+        QLabel#panelHeading {
+            color: #0F2338;
+            font-size: 14px;
+            font-weight: 700;
+        }
+
+        QLabel#infoKeyLabel {
+            color: #5A6B7F;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        QLabel[infoValue="true"] {
+            color: #0F2338;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        QFrame#cardDivider {
+            background-color: #E2E8F0;
+            max-height: 1px;
+            border: none;
+        }
+
+        QWidget#playbackBar QPushButton {
+            background-color: #EAF2F5;
+            color: #0F2338;
+            border: 1px solid #C6DCE2;
+            border-radius: 5px;
+            padding: 6px 12px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        QWidget#playbackBar QPushButton:hover:enabled {
+            background-color: #D7E8EE;
+        }
+
+        QWidget#playbackBar QPushButton:disabled {
+            background-color: #F1F5F9;
+            color: #94A3B8;
+            border-color: #E2E8F0;
+        }
+
+        QWidget#playbackBar QPushButton#btnPlayPause:enabled {
+            background-color: #0F2338;
+            color: #FFFFFF;
+            border-color: #0F2338;
+        }
+
+        QWidget#playbackBar QPushButton#btnPlayPause:hover:enabled {
+            background-color: #1A6B7C;
+            border-color: #1A6B7C;
+        }
+
+        QWidget#playbackBar QComboBox#comboSpeed {
+            background-color: #FFFFFF;
+            color: #0F2338;
+            border: 1px solid #CBD5E1;
+            border-radius: 5px;
+            padding: 4px 10px;
+            min-width: 56px;
+            font-size: 12px;
+        }
+
+        QWidget#playbackBar QComboBox#comboSpeed QAbstractItemView {
+            background-color: #FFFFFF;
+            color: #0F2338;
+            selection-background-color: #D7ECEF;
+            selection-color: #0F2338;
+        }
+
+        QWidget#playbackBar QLabel#playbackSpeedLabel,
+        QWidget#playbackBar QLabel#lblStepCounter {
+            color: #4A5B6E;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        QTableWidget#stepTable {
+            background-color: #FFFFFF;
+            alternate-background-color: #F8FAFC;
+            color: #1A2433;
+            border: 1px solid #DCE3EC;
+            border-radius: 6px;
+            gridline-color: #E2E8F0;
+            font-size: 12px;
+            selection-background-color: #D7ECEF;
+            selection-color: #0F2338;
+        }
+
+        QTableWidget#stepTable::item {
+            color: #1A2433;
+            padding: 4px;
+        }
+
+        QTableWidget#stepTable::item:selected {
+            background-color: #D7ECEF;
+            color: #0F2338;
+            font-weight: 700;
+        }
+
+        QTableWidget#stepTable QHeaderView::section {
+            background-color: #F1F5F9;
+            color: #0F2338;
+            border: none;
+            border-bottom: 1px solid #DCE3EC;
+            padding: 6px 4px;
+            font-size: 11px;
+            font-weight: 700;
         }
     )");
     setStyleSheet(css);

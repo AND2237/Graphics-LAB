@@ -1,0 +1,612 @@
+#include "ui/workspaces/LineDrawingWorkspace.h"
+
+#include "core/raster/LineAlgorithms.h"
+#include "ui/CanvasWidget.h"
+#include "ui/PlaybackBar.h"
+
+#include <QAbstractItemView>
+#include <QComboBox>
+#include <QFrame>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <vector>
+
+namespace {
+
+QWidget* createLegendSwatch(const QString& colorHex,
+                            const QString& borderHex,
+                            const QString& labelText,
+                            QWidget* parent)
+{
+    auto* item = new QWidget(parent);
+    auto* layout = new QHBoxLayout(item);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(5);
+
+    auto* swatch = new QFrame(item);
+    swatch->setFixedSize(12, 12);
+    swatch->setStyleSheet(
+        QStringLiteral("background-color: %1; border: 1.5px solid %2; border-radius: 2px;")
+            .arg(colorHex, borderHex));
+
+    auto* label = new QLabel(labelText, item);
+    label->setObjectName(QStringLiteral("legendText"));
+
+    layout->addWidget(swatch);
+    layout->addWidget(label);
+    return item;
+}
+
+QSpinBox* createCoordSpinBox(int defaultValue, const QString& objectName, QWidget* parent)
+{
+    auto* spin = new QSpinBox(parent);
+    spin->setObjectName(objectName);
+    spin->setRange(-100, 100);
+    spin->setValue(defaultValue);
+    spin->setMinimumWidth(62);
+    return spin;
+}
+
+} // namespace
+
+LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
+    : QWidget(parent)
+{
+    setObjectName(QStringLiteral("lineDrawingWorkspace"));
+
+    auto* rootLayout = new QVBoxLayout(this);
+    rootLayout->setContentsMargins(20, 16, 20, 16);
+    rootLayout->setSpacing(12);
+
+    // Top control & mathematical summary card
+    auto* controlCard = new QFrame(this);
+    controlCard->setObjectName(QStringLiteral("lineControlCard"));
+    auto* controlLayout = new QVBoxLayout(controlCard);
+    controlLayout->setContentsMargins(16, 12, 16, 12);
+    controlLayout->setSpacing(10);
+
+    auto* inputRow = new QHBoxLayout();
+    inputRow->setContentsMargins(0, 0, 0, 0);
+    inputRow->setSpacing(8);
+
+    auto* algoLabel = new QLabel(tr("Algorithm:"), controlCard);
+    algoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+
+    m_algorithmCombo = new QComboBox(controlCard);
+    m_algorithmCombo->setObjectName(QStringLiteral("comboAlgorithm"));
+    m_algorithmCombo->addItem(tr("DDA"), static_cast<int>(LineAlgorithm::DDA));
+    m_algorithmCombo->addItem(tr("Bresenham"), static_cast<int>(LineAlgorithm::Bresenham));
+    m_algorithmCombo->setMinimumWidth(112);
+
+    auto* x0Label = new QLabel(tr("X0:"), controlCard);
+    x0Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_x0Spin = createCoordSpinBox(2, QStringLiteral("spinX0"), controlCard);
+
+    auto* y0Label = new QLabel(tr("Y0:"), controlCard);
+    y0Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_y0Spin = createCoordSpinBox(1, QStringLiteral("spinY0"), controlCard);
+
+    auto* x1Label = new QLabel(tr("X1:"), controlCard);
+    x1Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_x1Spin = createCoordSpinBox(9, QStringLiteral("spinX1"), controlCard);
+
+    auto* y1Label = new QLabel(tr("Y1:"), controlCard);
+    y1Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_y1Spin = createCoordSpinBox(5, QStringLiteral("spinY1"), controlCard);
+
+    m_runButton = new QPushButton(tr("Run Algorithm"), controlCard);
+    m_runButton->setObjectName(QStringLiteral("btnRunAlgorithm"));
+    m_runButton->setCursor(Qt::PointingHandCursor);
+
+    inputRow->addWidget(algoLabel);
+    inputRow->addWidget(m_algorithmCombo);
+    inputRow->addSpacing(6);
+    inputRow->addWidget(x0Label);
+    inputRow->addWidget(m_x0Spin);
+    inputRow->addWidget(y0Label);
+    inputRow->addWidget(m_y0Spin);
+    inputRow->addSpacing(4);
+    inputRow->addWidget(x1Label);
+    inputRow->addWidget(m_x1Spin);
+    inputRow->addWidget(y1Label);
+    inputRow->addWidget(m_y1Spin);
+    inputRow->addStretch(1);
+    inputRow->addWidget(m_runButton);
+
+    auto* metaRow = new QHBoxLayout();
+    metaRow->setContentsMargins(0, 0, 0, 0);
+    metaRow->setSpacing(12);
+
+    m_summaryLabel = new QLabel(controlCard);
+    m_summaryLabel->setObjectName(QStringLiteral("lblTraceSummary"));
+    m_summaryLabel->setWordWrap(true);
+
+    auto* legendRow = new QHBoxLayout();
+    legendRow->setContentsMargins(0, 0, 0, 0);
+    legendRow->setSpacing(12);
+    legendRow->addWidget(createLegendSwatch(
+        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Line"), controlCard));
+    legendRow->addWidget(createLegendSwatch(
+        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), controlCard));
+    legendRow->addWidget(createLegendSwatch(
+        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Step"), controlCard));
+
+    metaRow->addWidget(m_summaryLabel, 1);
+    metaRow->addLayout(legendRow);
+
+    controlLayout->addLayout(inputRow);
+    controlLayout->addLayout(metaRow);
+    rootLayout->addWidget(controlCard);
+
+    // Workspace body: Canvas + PlaybackBar (left), Step Details + Calculation Table (right)
+    auto* bodyLayout = new QHBoxLayout();
+    bodyLayout->setContentsMargins(0, 0, 0, 0);
+    bodyLayout->setSpacing(14);
+
+    auto* canvasCard = new QFrame(this);
+    canvasCard->setObjectName(QStringLiteral("demoCanvasCard"));
+    canvasCard->setMinimumWidth(300);
+    auto* canvasLayout = new QVBoxLayout(canvasCard);
+    canvasLayout->setContentsMargins(12, 12, 12, 12);
+    canvasLayout->setSpacing(10);
+
+    m_canvas = new CanvasWidget(canvasCard);
+    canvasLayout->addWidget(m_canvas, 1);
+
+    auto* divider = new QFrame(canvasCard);
+    divider->setObjectName(QStringLiteral("cardDivider"));
+    divider->setFrameShape(QFrame::HLine);
+    canvasLayout->addWidget(divider);
+
+    m_playbackBar = new PlaybackBar(canvasCard);
+    canvasLayout->addWidget(m_playbackBar);
+
+    bodyLayout->addWidget(canvasCard, 4);
+
+    auto* sideCol = new QVBoxLayout();
+    sideCol->setContentsMargins(0, 0, 0, 0);
+    sideCol->setSpacing(12);
+
+    auto* infoCard = new QFrame(this);
+    infoCard->setObjectName(QStringLiteral("stepInfoCard"));
+    infoCard->setMinimumWidth(290);
+    auto* infoLayout = new QVBoxLayout(infoCard);
+    infoLayout->setContentsMargins(14, 12, 14, 12);
+    infoLayout->setSpacing(8);
+
+    auto* infoHeading = new QLabel(tr("Current Step Details"), infoCard);
+    infoHeading->setObjectName(QStringLiteral("panelHeading"));
+    infoLayout->addWidget(infoHeading);
+
+    auto* infoGrid = new QGridLayout();
+    infoGrid->setContentsMargins(0, 0, 0, 0);
+    infoGrid->setHorizontalSpacing(10);
+    infoGrid->setVerticalSpacing(5);
+
+    auto addInfoRow = [infoGrid, infoCard](int row, const QString& keyText, QLabel** outVal, const QString& objName) {
+        auto* keyLbl = new QLabel(keyText, infoCard);
+        keyLbl->setObjectName(QStringLiteral("infoKeyLabel"));
+        auto* valLbl = new QLabel(QStringLiteral("-"), infoCard);
+        valLbl->setObjectName(objName);
+        valLbl->setProperty("infoValue", true);
+        infoGrid->addWidget(keyLbl, row, 0);
+        infoGrid->addWidget(valLbl, row, 1);
+        *outVal = valLbl;
+    };
+
+    addInfoRow(0, tr("Step:"), &m_stepValue, QStringLiteral("lblStepValue"));
+    addInfoRow(1, tr("Selected Pixel:"), &m_pixelValue, QStringLiteral("lblPixelValue"));
+    addInfoRow(2, tr("Algorithm:"), &m_algorithmValue, QStringLiteral("lblAlgorithmValue"));
+    addInfoRow(3, tr("Decision P:"), &m_decisionValue, QStringLiteral("lblDecisionValue"));
+    addInfoRow(4, tr("Movement:"), &m_movementValue, QStringLiteral("lblMovementValue"));
+    infoGrid->setColumnStretch(1, 1);
+
+    m_explanationValue = new QLabel(QStringLiteral("-"), infoCard);
+    m_explanationValue->setObjectName(QStringLiteral("lblStepExplanation"));
+    m_explanationValue->setWordWrap(true);
+
+    infoLayout->addLayout(infoGrid);
+    infoLayout->addWidget(m_explanationValue);
+    sideCol->addWidget(infoCard);
+
+    auto* tableCard = new QFrame(this);
+    tableCard->setObjectName(QStringLiteral("stepTableCard"));
+    tableCard->setMinimumWidth(290);
+    auto* tableLayout = new QVBoxLayout(tableCard);
+    tableLayout->setContentsMargins(14, 12, 14, 12);
+    tableLayout->setSpacing(8);
+
+    auto* tableHeading = new QLabel(tr("Step Calculation Table"), tableCard);
+    tableHeading->setObjectName(QStringLiteral("panelHeading"));
+    tableLayout->addWidget(tableHeading);
+
+    m_stepTable = new QTableWidget(tableCard);
+    m_stepTable->setObjectName(QStringLiteral("stepTable"));
+    m_stepTable->setColumnCount(6);
+    m_stepTable->setHorizontalHeaderLabels({
+        tr("Step"),
+        tr("Pixel"),
+        tr("Calculated X"),
+        tr("Calculated Y"),
+        tr("Decision P"),
+        tr("Movement")
+    });
+    m_stepTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_stepTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_stepTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_stepTable->setAlternatingRowColors(true);
+    m_stepTable->verticalHeader()->setVisible(false);
+    m_stepTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    m_stepTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_stepTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    m_stepTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    m_stepTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+    m_stepTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
+    tableLayout->addWidget(m_stepTable, 1);
+
+    sideCol->addWidget(tableCard, 1);
+    bodyLayout->addLayout(sideCol, 6);
+
+    rootLayout->addLayout(bodyLayout, 1);
+
+    connect(m_runButton, &QPushButton::clicked, this, &LineDrawingWorkspace::runAlgorithm);
+    connect(m_algorithmCombo, qOverload<int>(&QComboBox::currentIndexChanged),
+            this, &LineDrawingWorkspace::onInputsModified);
+    connect(m_x0Spin, qOverload<int>(&QSpinBox::valueChanged),
+            this, &LineDrawingWorkspace::onInputsModified);
+    connect(m_y0Spin, qOverload<int>(&QSpinBox::valueChanged),
+            this, &LineDrawingWorkspace::onInputsModified);
+    connect(m_x1Spin, qOverload<int>(&QSpinBox::valueChanged),
+            this, &LineDrawingWorkspace::onInputsModified);
+    connect(m_y1Spin, qOverload<int>(&QSpinBox::valueChanged),
+            this, &LineDrawingWorkspace::onInputsModified);
+
+    connect(m_playbackBar, &PlaybackBar::stepChanged,
+            this, &LineDrawingWorkspace::onPlaybackStepChanged);
+    connect(m_stepTable, &QTableWidget::itemSelectionChanged,
+            this, &LineDrawingWorkspace::onTableSelectionChanged);
+
+    // Load default lecture example (2,1) -> (9,5) with DDA immediately.
+    runAlgorithm();
+}
+
+CanvasWidget* LineDrawingWorkspace::canvas() const
+{
+    return m_canvas;
+}
+
+PlaybackBar* LineDrawingWorkspace::playbackBar() const
+{
+    return m_playbackBar;
+}
+
+QTableWidget* LineDrawingWorkspace::stepTable() const
+{
+    return m_stepTable;
+}
+
+const LineTrace& LineDrawingWorkspace::currentTrace() const
+{
+    return m_trace;
+}
+
+bool LineDrawingWorkspace::hasValidTrace() const
+{
+    return m_traceValid;
+}
+
+LineAlgorithm LineDrawingWorkspace::selectedAlgorithm() const
+{
+    return static_cast<LineAlgorithm>(m_algorithmCombo->currentData().toInt());
+}
+
+int LineDrawingWorkspace::currentStep() const
+{
+    return m_playbackBar->currentStep();
+}
+
+void LineDrawingWorkspace::runAlgorithm()
+{
+    const Point2i start{m_x0Spin->value(), m_y0Spin->value()};
+    const Point2i end{m_x1Spin->value(), m_y1Spin->value()};
+    const LineAlgorithm algo = selectedAlgorithm();
+
+    m_trace = (algo == LineAlgorithm::DDA)
+        ? generateDdaLine(start, end)
+        : generateBresenhamLine(start, end);
+    m_traceValid = m_trace.isValid();
+
+    m_canvas->setWorldBounds(computeWorldBounds(start, end));
+    m_canvas->setReferenceLine(
+        Point2d{static_cast<double>(start.x), static_cast<double>(start.y)},
+        Point2d{static_cast<double>(end.x), static_cast<double>(end.y)});
+
+    updateParametersSummary();
+    populateTable();
+
+    m_playbackBar->setStepCount(m_trace.stepCount());
+    if (m_traceValid) {
+        applyStepToUi(0);
+    }
+}
+
+void LineDrawingWorkspace::onInputsModified()
+{
+    invalidateTrace();
+}
+
+void LineDrawingWorkspace::onPlaybackStepChanged(int index)
+{
+    if (!m_traceValid) {
+        return;
+    }
+    applyStepToUi(index);
+}
+
+void LineDrawingWorkspace::onTableSelectionChanged()
+{
+    if (!m_traceValid) {
+        return;
+    }
+
+    const auto selectedRows = m_stepTable->selectionModel()->selectedRows();
+    if (selectedRows.isEmpty()) {
+        return;
+    }
+
+    const int row = selectedRows.first().row();
+    if (row >= 0 && row < m_trace.stepCount() && row != m_playbackBar->currentStep()) {
+        m_playbackBar->setCurrentStep(row);
+    }
+}
+
+void LineDrawingWorkspace::invalidateTrace()
+{
+    m_traceValid = false;
+    m_trace.steps.clear();
+
+    m_playbackBar->setStepCount(0);
+    m_canvas->clearPlottedPixels();
+    m_canvas->clearCurrentPixel();
+    m_canvas->clearReferenceGeometry();
+
+    {
+        const QSignalBlocker blocker(m_stepTable);
+        m_stepTable->setRowCount(0);
+    }
+
+    m_summaryLabel->setText(tr("Parameters modified — click Run Algorithm to generate a fresh trace."));
+    m_stepValue->setText(QStringLiteral("-"));
+    m_pixelValue->setText(QStringLiteral("-"));
+    m_algorithmValue->setText(algorithmDisplayName(selectedAlgorithm()));
+    m_decisionValue->setText(QStringLiteral("-"));
+    m_movementValue->setText(QStringLiteral("-"));
+    m_explanationValue->setText(tr("No active trace. Press Run Algorithm to execute."));
+}
+
+void LineDrawingWorkspace::updateParametersSummary()
+{
+    if (!m_traceValid) {
+        return;
+    }
+
+    if (m_trace.algorithm == LineAlgorithm::DDA) {
+        m_summaryLabel->setText(
+            tr("DDA Parameters: dx = %1, dy = %2, steps = %3, xInc = %4, yInc = %5")
+                .arg(m_trace.dx)
+                .arg(m_trace.dy)
+                .arg(m_trace.totalSteps)
+                .arg(QString::number(m_trace.xIncrement, 'f', 3))
+                .arg(QString::number(m_trace.yIncrement, 'f', 3)));
+    } else {
+        const QString majorAxis = m_trace.xMajor ? tr("X") : tr("Y");
+        m_summaryLabel->setText(
+            tr("Bresenham Parameters: |dx| = %1, |dy| = %2, major = %3, p0 = %4, sx = %5, sy = %6")
+                .arg(m_trace.dx)
+                .arg(m_trace.dy)
+                .arg(majorAxis)
+                .arg(m_trace.initialDecisionParameter)
+                .arg(m_trace.sx)
+                .arg(m_trace.sy));
+    }
+}
+
+void LineDrawingWorkspace::populateTable()
+{
+    const QSignalBlocker blocker(m_stepTable);
+    m_stepTable->setRowCount(m_trace.stepCount());
+
+    const bool isDda = (m_trace.algorithm == LineAlgorithm::DDA);
+
+    for (int row = 0; row < m_trace.stepCount(); ++row) {
+        const LineStep* step = m_trace.stepAt(row);
+        if (!step) {
+            continue;
+        }
+
+        const QString pixelText = QStringLiteral("(%1, %2)").arg(step->pixel.x).arg(step->pixel.y);
+        const QString calcXText = step->calculatedX.has_value()
+            ? QString::number(*step->calculatedX, 'f', 3)
+            : QStringLiteral("-");
+        const QString calcYText = step->calculatedY.has_value()
+            ? QString::number(*step->calculatedY, 'f', 3)
+            : QStringLiteral("-");
+        const QString decisionText = step->decisionParameter.has_value()
+            ? QString::number(*step->decisionParameter)
+            : QStringLiteral("-");
+
+        QString moveText = QStringLiteral("-");
+        if (isDda) {
+            if (step->movement == LineMove::Start) {
+                moveText = movementDisplayName(step->movement);
+            }
+        } else {
+            moveText = movementDisplayName(step->movement);
+        }
+
+        auto makeItem = [](const QString& text) {
+            auto* item = new QTableWidgetItem(text);
+            item->setTextAlignment(Qt::AlignCenter);
+            return item;
+        };
+
+        m_stepTable->setItem(row, 0, makeItem(QString::number(step->stepIndex)));
+        m_stepTable->setItem(row, 1, makeItem(pixelText));
+        m_stepTable->setItem(row, 2, makeItem(calcXText));
+        m_stepTable->setItem(row, 3, makeItem(calcYText));
+        m_stepTable->setItem(row, 4, makeItem(decisionText));
+        m_stepTable->setItem(row, 5, makeItem(moveText));
+    }
+}
+
+void LineDrawingWorkspace::applyStepToUi(int index)
+{
+    const LineStep* current = m_trace.stepAt(index);
+    if (!current) {
+        m_canvas->clearPlottedPixels();
+        m_canvas->clearCurrentPixel();
+        return;
+    }
+
+    std::vector<Point2i> cumulative;
+    cumulative.reserve(static_cast<std::size_t>(index) + 1);
+    for (int i = 0; i <= index; ++i) {
+        if (const LineStep* s = m_trace.stepAt(i)) {
+            cumulative.push_back(s->pixel);
+        }
+    }
+
+    m_canvas->setPlottedPixels(cumulative);
+    m_canvas->setCurrentPixel(current->pixel);
+
+    {
+        const QSignalBlocker blocker(m_stepTable);
+        m_stepTable->selectRow(index);
+        if (QTableWidgetItem* item = m_stepTable->item(index, 0)) {
+            m_stepTable->scrollToItem(item);
+        }
+    }
+
+    m_stepValue->setText(tr("%1 (of %2)").arg(current->stepIndex).arg(m_trace.stepCount()));
+    m_pixelValue->setText(QStringLiteral("(%1, %2)").arg(current->pixel.x).arg(current->pixel.y));
+    m_algorithmValue->setText(algorithmDisplayName(m_trace.algorithm));
+
+    if (current->decisionParameter.has_value()) {
+        m_decisionValue->setText(QString::number(*current->decisionParameter));
+    } else {
+        m_decisionValue->setText(QStringLiteral("-"));
+    }
+
+    if (m_trace.algorithm == LineAlgorithm::DDA) {
+        m_movementValue->setText(
+            current->movement == LineMove::Start ? movementDisplayName(LineMove::Start) : tr("DDA Step"));
+    } else {
+        m_movementValue->setText(movementDisplayName(current->movement));
+    }
+
+    m_explanationValue->setText(buildStepExplanation(*current));
+}
+
+QString LineDrawingWorkspace::algorithmDisplayName(LineAlgorithm algorithm) const
+{
+    switch (algorithm) {
+    case LineAlgorithm::DDA:
+        return tr("DDA");
+    case LineAlgorithm::Bresenham:
+        return tr("Bresenham");
+    }
+    return tr("DDA");
+}
+
+QString LineDrawingWorkspace::movementDisplayName(LineMove movement) const
+{
+    switch (movement) {
+    case LineMove::Start:
+        return tr("Start");
+    case LineMove::DDAIncrement:
+        return tr("DDA Increment");
+    case LineMove::East:
+        return tr("E");
+    case LineMove::West:
+        return tr("W");
+    case LineMove::North:
+        return tr("N");
+    case LineMove::South:
+        return tr("S");
+    case LineMove::NorthEast:
+        return tr("NE");
+    case LineMove::NorthWest:
+        return tr("NW");
+    case LineMove::SouthEast:
+        return tr("SE");
+    case LineMove::SouthWest:
+        return tr("SW");
+    }
+    return QStringLiteral("-");
+}
+
+QString LineDrawingWorkspace::buildStepExplanation(const LineStep& step) const
+{
+    if (m_trace.algorithm == LineAlgorithm::DDA) {
+        const QString cx = QString::number(step.calculatedX.value_or(0.0), 'f', 3);
+        const QString cy = QString::number(step.calculatedY.value_or(0.0), 'f', 3);
+        if (step.movement == LineMove::Start) {
+            return tr("Initial point (%1, %2) placed at exact start (%3, %4).")
+                .arg(step.pixel.x)
+                .arg(step.pixel.y)
+                .arg(cx, cy);
+        }
+        return tr("Accumulated floating-point position (%1, %2) using increments (%3, %4), then rounded to pixel (%5, %6).")
+            .arg(cx, cy)
+            .arg(QString::number(m_trace.xIncrement, 'f', 3))
+            .arg(QString::number(m_trace.yIncrement, 'f', 3))
+            .arg(step.pixel.x)
+            .arg(step.pixel.y);
+    }
+
+    if (step.movement == LineMove::Start) {
+        return tr("Initial point (%1, %2) plotted with starting decision parameter P = %3.")
+            .arg(step.pixel.x)
+            .arg(step.pixel.y)
+            .arg(step.decisionParameter.value_or(0));
+    }
+
+    const std::int64_t pBefore = step.decisionParameterBeforeMove.value_or(0);
+    const std::int64_t pAfter = step.decisionParameter.value_or(0);
+    const QString moveName = movementDisplayName(step.movement);
+    const QString branchRule = (pBefore < 0)
+        ? tr("P < 0 (kept minor axis)")
+        : tr("P >= 0 (stepped minor axis)");
+
+    return tr("Evaluated prior P = %1 (%2): moved %3 to (%4, %5), updated P to %6.")
+        .arg(pBefore)
+        .arg(branchRule, moveName)
+        .arg(step.pixel.x)
+        .arg(step.pixel.y)
+        .arg(pAfter);
+}
+
+Rect2d LineDrawingWorkspace::computeWorldBounds(const Point2i& start, const Point2i& end) const
+{
+    const int minX = std::min({-10, start.x - 2, end.x - 2});
+    const int maxX = std::max({10, start.x + 2, end.x + 2});
+    const int minY = std::min({-10, start.y - 2, end.y - 2});
+    const int maxY = std::max({10, start.y + 2, end.y + 2});
+
+    return Rect2d{
+        static_cast<double>(minX),
+        static_cast<double>(minY),
+        static_cast<double>(maxX),
+        static_cast<double>(maxY)
+    };
+}
