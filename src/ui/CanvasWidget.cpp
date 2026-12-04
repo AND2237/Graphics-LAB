@@ -101,10 +101,21 @@ void CanvasWidget::setReferenceCircle(const Point2d& center, double radius)
     update();
 }
 
+void CanvasWidget::setReferenceEllipse(const Point2d& center, double rx, double ry)
+{
+    if (rx < 0.0 || ry < 0.0 || (rx == 0.0 && ry == 0.0)) {
+        m_referenceEllipse.reset();
+    } else {
+        m_referenceEllipse = ReferenceEllipse{center, rx, ry};
+    }
+    update();
+}
+
 void CanvasWidget::clearReferenceGeometry()
 {
     m_referenceLine.reset();
     m_referenceCircle.reset();
+    m_referenceEllipse.reset();
     update();
 }
 
@@ -116,6 +127,11 @@ bool CanvasWidget::hasReferenceLine() const
 bool CanvasWidget::hasReferenceCircle() const
 {
     return m_referenceCircle.has_value();
+}
+
+bool CanvasWidget::hasReferenceEllipse() const
+{
+    return m_referenceEllipse.has_value();
 }
 
 QPointF CanvasWidget::worldToScreen(const Point2d& world) const
@@ -301,6 +317,20 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/)
         painter.setPen(refPen);
         painter.setBrush(Qt::NoBrush);
         painter.drawEllipse(centerScreen, radiusPx, radiusPx);
+        painter.setBrush(QColor(QStringLiteral("#2563EB")));
+        painter.drawEllipse(centerScreen, 3.0, 3.0);
+        painter.setRenderHint(QPainter::Antialiasing, false);
+    }
+
+    if (m_referenceEllipse.has_value()) {
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QPointF centerScreen = worldToScreen(m_referenceEllipse->center);
+        const double rxPx = m_referenceEllipse->rx * m.cellSize;
+        const double ryPx = m_referenceEllipse->ry * m.cellSize;
+        QPen refPen(QColor(QStringLiteral("#2563EB")), 1.75, Qt::DashLine);
+        painter.setPen(refPen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(centerScreen, rxPx, ryPx);
         painter.setBrush(QColor(QStringLiteral("#2563EB")));
         painter.drawEllipse(centerScreen, 3.0, 3.0);
         painter.setRenderHint(QPainter::Antialiasing, false);

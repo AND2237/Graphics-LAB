@@ -173,3 +173,77 @@ struct CircleTrace {
         return &steps[static_cast<std::size_t>(index)];
     }
 };
+
+enum class EllipseAlgorithm {
+    DirectCartesian = 0,
+    Parametric,
+    Polar,
+    Midpoint
+};
+
+enum class EllipseRegion {
+    None = 0,
+    Region1,
+    Region2
+};
+
+enum class EllipseMove {
+    Sample = 0,
+    East,
+    South,
+    SouthEast,
+    Degenerate
+};
+
+struct EllipseStep {
+    int stepIndex = 0;
+    Point2i localPoint;
+    EllipseRegion region = EllipseRegion::None;
+    std::optional<double> calculatedX;
+    std::optional<double> calculatedY;
+    std::optional<double> angleDegrees;
+    std::optional<double> radialDistance;
+    std::optional<std::int64_t> dx;
+    std::optional<std::int64_t> dy;
+    std::optional<double> decisionBefore;
+    std::optional<double> decisionAfter;
+    EllipseMove movement = EllipseMove::Sample;
+    std::vector<Point2i> activePixels;
+    std::vector<Point2i> plottedPixels;
+};
+
+struct EllipseTrace {
+    EllipseAlgorithm algorithm = EllipseAlgorithm::Midpoint;
+    Point2i center;
+    int rx = 0;
+    int ry = 0;
+    double deltaThetaDegrees = 0.0;
+    double initialP1 = 0.0;
+    std::optional<double> initialP2;
+    bool isDegenerate = false;
+    std::vector<Point2i> cumulativePixels;
+    std::vector<EllipseStep> steps;
+
+    bool isEmpty() const noexcept
+    {
+        return steps.empty();
+    }
+
+    bool isValid() const noexcept
+    {
+        return !steps.empty();
+    }
+
+    int stepCount() const noexcept
+    {
+        return static_cast<int>(steps.size());
+    }
+
+    const EllipseStep* stepAt(int index) const noexcept
+    {
+        if (index < 0 || index >= stepCount()) {
+            return nullptr;
+        }
+        return &steps[static_cast<std::size_t>(index)];
+    }
+};

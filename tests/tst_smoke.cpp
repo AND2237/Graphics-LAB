@@ -2,10 +2,12 @@
 #include "core/GeometryTypes.h"
 #include "core/TraceTypes.h"
 #include "core/raster/CircleAlgorithms.h"
+#include "core/raster/EllipseAlgorithms.h"
 #include "core/raster/LineAlgorithms.h"
 #include "ui/CanvasWidget.h"
 #include "ui/PlaybackBar.h"
 #include "ui/workspaces/CircleDrawingWorkspace.h"
+#include "ui/workspaces/EllipseDrawingWorkspace.h"
 #include "ui/workspaces/LineDrawingWorkspace.h"
 
 #include <QComboBox>
@@ -85,6 +87,14 @@ private slots:
     void circleMidpoint();
     void circleBresenham();
     void circleWorkspaceIntegration();
+
+    // WP-5 Ellipse algorithms & workspace integration
+    void ellipseSymmetryAndDegenerate();
+    void ellipseDirectCartesian();
+    void ellipseParametric();
+    void ellipsePolar();
+    void ellipseMidpoint();
+    void ellipseWorkspaceIntegration();
 };
 
 void SmokeTest::windowLaunchesWithDashboard()
@@ -332,6 +342,8 @@ void SmokeTest::canvasWidgetCoordinatesAndRendering()
     QCOMPARE(static_cast<int>(canvas.currentPixels().size()), 4);
     canvas.setReferenceCircle(Point2d{0.0, 0.0}, 2.0);
     QVERIFY(canvas.hasReferenceCircle());
+    canvas.setReferenceEllipse(Point2d{0.0, 0.0}, 6.0, 4.0);
+    QVERIFY(canvas.hasReferenceEllipse());
     QVERIFY(!canvas.grab().isNull());
 
     canvas.clearCurrentPixels();
@@ -824,7 +836,7 @@ void SmokeTest::circleWorkspaceIntegration()
 
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("rasterizationTabs"));
     QVERIFY(tabs != nullptr);
-    QCOMPARE(tabs->count(), 2);
+    QCOMPARE(tabs->count(), 3);
 
     // Tab 0: Line Drawing remains operational
     auto* lineWs = tabs->widget(0)->findChild<LineDrawingWorkspace*>(QStringLiteral("lineDrawingWorkspace"));
@@ -892,6 +904,265 @@ void SmokeTest::circleWorkspaceIntegration()
     QCOMPARE(circleWs->currentTrace().center, (Point2i{3, -2}));
     QCOMPARE(circleWs->currentTrace().radius, 5);
     QCOMPARE(table->rowCount(), 4);
+}
+
+void SmokeTest::ellipseSymmetryAndDegenerate()
+{
+    const std::vector<Point2i> sym = generateFourSymmetricEllipsePoints({3, 2}, {10, 8});
+    const std::vector<Point2i> expected = {{13, 10}, {7, 10}, {13, 6}, {7, 6}};
+    QCOMPARE(sym, expected);
+
+    // Axis and center duplicate removal
+    QCOMPARE(static_cast<int>(generateFourSymmetricEllipsePoints({0, 4}, {10, 8}).size()), 2);
+    QCOMPARE(static_cast<int>(generateFourSymmetricEllipsePoints({6, 0}, {10, 8}).size()), 2);
+    QCOMPARE(static_cast<int>(generateFourSymmetricEllipsePoints({0, 0}, {10, 8}).size()), 1);
+
+    // Degenerate cases across all 4 algorithms (no crash or division by zero)
+    for (int algoIdx = 0; algoIdx < 4; ++algoIdx) {
+        auto runAlgo = [algoIdx](const Point2i& c, int rx, int ry) {
+            switch (algoIdx) {
+            case 0: return generateDirectCartesianEllipse(c, rx, ry);
+            case 1: return generateParametricEllipse(c, rx, ry, 5.0);
+            case 2: return generatePolarEllipse(c, rx, ry, 5.0);
+            default: return generateMidpointEllipse(c, rx, ry);
+            }
+        };
+
+        const EllipseTrace vert = runAlgo({2, -1}, 0, 4);
+        QVERIFY(vert.isValid());
+        QVERIFY(vert.isDegenerate);
+        QCOMPARE(static_cast<int>(vert.cumulativePixels.size()), 9);
+
+        const EllipseTrace horiz = runAlgo({2, -1}, 5, 0);
+        QVERIFY(horiz.isValid());
+        QVERIFY(horiz.isDegenerate);
+        QCOMPARE(static_cast<int>(horiz.cumulativePixels.size()), 11);
+
+        const EllipseTrace single = runAlgo({2, -1}, 0, 0);
+        QVERIFY(single.isValid());
+        QVERIFY(single.isDegenerate);
+        QCOMPARE(static_cast<int>(single.cumulativePixels.size()), 1);
+        QCOMPARE(single.cumulativePixels.front(), (Point2i{2, -1}));
+
+        QVERIFY(!runAlgo({0, 0}, -1, 4).isValid());
+        QVERIFY(!runAlgo({0, 0}, 4, -1).isValid());
+    }
+
+    // Bounding extents for rx > ry, ry > rx, rx == ry
+    const auto checkBounds = [](const EllipseTrace& t, int rx, int ry) {
+        QVERIFY(t.isValid());
+        int minX = t.cumulativePixels[0].x, maxX = minX;
+        int minY = t.cumulativePixels[0].y, maxY = minY;
+        for (const Point2i& p : t.cumulativePixels) {
+            minX = std::min(minX, p.x);
+            maxX = std::max(maxX, p.x);
+            minY = std::min(minY, p.y);
+            maxY = std::max(maxY, p.y);
+        }
+        QCOMPARE(maxX - t.center.x, rx);
+        QCOMPARE(t.center.x - minX, rx);
+        QCOMPARE(maxY - t.center.y, ry);
+        QCOMPARE(t.center.y - minY, ry);
+    };
+
+    checkBounds(generateMidpointEllipse({1, -2}, 8, 5), 8, 5); // rx > ry
+    checkBounds(generateMidpointEllipse({1, -2}, 4, 7), 4, 7); // ry > rx
+    checkBounds(generateMidpointEllipse({1, -2}, 6, 6), 6, 6); // rx == ry
+}
+
+void SmokeTest::ellipseDirectCartesian()
+{
+    const EllipseTrace trace = generateDirectCartesianEllipse({0, 0}, 6, 4);
+    QCOMPARE(trace.algorithm, EllipseAlgorithm::DirectCartesian);
+    QCOMPARE(trace.stepCount(), 7);
+
+    const int expectedRoundedY[] = {4, 4, 4, 3, 3, 2, 0};
+    std::set<std::pair<int, int>> seen;
+    for (int i = 0; i < trace.stepCount(); ++i) {
+        const EllipseStep& s = trace.steps[static_cast<std::size_t>(i)];
+        QCOMPARE(s.localPoint.x, i);
+        QCOMPARE(s.localPoint.y, expectedRoundedY[i]);
+        QVERIFY(s.calculatedY.has_value());
+        QVERIFY(!s.activePixels.empty());
+        for (const Point2i& p : s.plottedPixels) {
+            QVERIFY(seen.insert({p.x, p.y}).second);
+        }
+    }
+    QCOMPARE(trace.cumulativePixels.size(), seen.size());
+}
+
+void SmokeTest::ellipseParametric()
+{
+    // Non-dividing angular step (40 deg) must still hit 0 deg and 90 deg exactly once
+    const EllipseTrace trace = generateParametricEllipse({10, 8}, 6, 4, 40.0);
+    QVERIFY(trace.isValid());
+    QCOMPARE(trace.stepCount(), 4); // 0, 40, 80, 90
+    QCOMPARE(*trace.steps.front().angleDegrees, 0.0);
+    QCOMPARE(*trace.steps.back().angleDegrees, 90.0);
+    QCOMPARE(trace.steps.front().localPoint, (Point2i{6, 0}));
+    QCOMPARE(trace.steps.back().localPoint, (Point2i{0, 4}));
+    QVERIFY(std::find(trace.steps.front().activePixels.begin(),
+                      trace.steps.front().activePixels.end(),
+                      Point2i{16, 8}) != trace.steps.front().activePixels.end());
+    QVERIFY(std::find(trace.steps.back().activePixels.begin(),
+                      trace.steps.back().activePixels.end(),
+                      Point2i{10, 12}) != trace.steps.back().activePixels.end());
+
+    // Invalid angular inputs rejected
+    const double invalidAngles[] = {0.0, -5.0, 0.4, 95.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()};
+    for (double a : invalidAngles) {
+        QVERIFY(!generateParametricEllipse({0, 0}, 6, 4, a).isValid());
+    }
+}
+
+void SmokeTest::ellipsePolar()
+{
+    const EllipseTrace trace = generatePolarEllipse({10, 8}, 6, 4, 40.0);
+    QVERIFY(trace.isValid());
+    QCOMPARE(trace.stepCount(), 4); // 0, 40, 80, 90
+    QCOMPARE(*trace.steps.front().angleDegrees, 0.0);
+    QCOMPARE(*trace.steps.back().angleDegrees, 90.0);
+    QVERIFY(std::abs(*trace.steps.front().radialDistance - 6.0) < 1e-9);
+    QVERIFY(std::abs(*trace.steps.back().radialDistance - 4.0) < 1e-9);
+    QCOMPARE(trace.steps.front().localPoint, (Point2i{6, 0}));
+    QCOMPARE(trace.steps.back().localPoint, (Point2i{0, 4}));
+
+    QVERIFY(std::find(trace.steps.front().activePixels.begin(),
+                      trace.steps.front().activePixels.end(),
+                      Point2i{4, 8}) != trace.steps.front().activePixels.end());
+
+    const double invalidAngles[] = {0.0, -5.0, 0.4, 95.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()};
+    for (double a : invalidAngles) {
+        QVERIFY(!generatePolarEllipse({0, 0}, 6, 4, a).isValid());
+    }
+}
+
+void SmokeTest::ellipseMidpoint()
+{
+    // Lecture reference rx = 6, ry = 4
+    const EllipseTrace t = generateMidpointEllipse({0, 0}, 6, 4);
+    QVERIFY(t.isValid());
+    QCOMPARE(t.algorithm, EllipseAlgorithm::Midpoint);
+    QVERIFY(std::abs(t.initialP1 - (-119.0)) < 1e-9);
+    QVERIFY(t.initialP2.has_value());
+    QVERIFY(std::abs(*t.initialP2 - (-56.0)) < 1e-9);
+
+    // Region 1 expected 5 steps (0..4)
+    const Point2i r1Pts[] = {{0, 4}, {1, 4}, {2, 4}, {3, 3}, {4, 3}};
+    const std::int64_t r1Dx[] = {0, 32, 64, 96, 128};
+    const std::int64_t r1Dy[] = {288, 288, 288, 216, 216};
+    const double r1PBefore[] = {-119.0, -71.0, 9.0, -95.0, 49.0};
+    const double r1PAfter[] = {-71.0, 9.0, -95.0, 49.0, 81.0};
+    const EllipseMove r1Moves[] = {
+        EllipseMove::East, EllipseMove::East, EllipseMove::SouthEast,
+        EllipseMove::East, EllipseMove::SouthEast
+    };
+
+    QVERIFY(t.stepCount() >= 7);
+    for (int i = 0; i < 5; ++i) {
+        const EllipseStep& s = t.steps[static_cast<std::size_t>(i)];
+        QCOMPARE(s.region, EllipseRegion::Region1);
+        QCOMPARE(s.localPoint, r1Pts[i]);
+        QCOMPARE(*s.dx, r1Dx[i]);
+        QCOMPARE(*s.dy, r1Dy[i]);
+        QVERIFY(std::abs(*s.decisionBefore - r1PBefore[i]) < 1e-9);
+        QVERIFY(std::abs(*s.decisionAfter - r1PAfter[i]) < 1e-9);
+        QCOMPARE(s.movement, r1Moves[i]);
+    }
+
+    // Region 2 transition at (5,2) with p2 = -56 -> SE -> p2 = 100, next (6,1)
+    const EllipseStep& r2First = t.steps[5];
+    QCOMPARE(r2First.region, EllipseRegion::Region2);
+    QCOMPARE(r2First.localPoint, (Point2i{5, 2}));
+    QVERIFY(std::abs(*r2First.decisionBefore - (-56.0)) < 1e-9);
+    QCOMPARE(r2First.movement, EllipseMove::SouthEast);
+    QVERIFY(std::abs(*r2First.decisionAfter - 100.0) < 1e-9);
+
+    const EllipseStep& r2Second = t.steps[6];
+    QCOMPARE(r2Second.region, EllipseRegion::Region2);
+    QCOMPARE(r2Second.localPoint, (Point2i{6, 1}));
+
+    // Verify cumulative unique pixels
+    std::set<std::pair<int, int>> uniqueCheck;
+    for (const EllipseStep& s : t.steps) {
+        for (const Point2i& p : s.plottedPixels) {
+            QVERIFY(uniqueCheck.insert({p.x, p.y}).second);
+        }
+    }
+    QCOMPARE(t.cumulativePixels.size(), uniqueCheck.size());
+}
+
+void SmokeTest::ellipseWorkspaceIntegration()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* navRaster = window.findChild<QPushButton*>(QStringLiteral("navBtnRasterization"));
+    QVERIFY(navRaster != nullptr);
+    QTest::mouseClick(navRaster, Qt::LeftButton);
+    QCOMPARE(window.currentPage(), MainWindow::PageId::Rasterization);
+
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("rasterizationTabs"));
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->count(), 3);
+
+    // Tab 0 & Tab 1 intact
+    QVERIFY(qobject_cast<LineDrawingWorkspace*>(tabs->widget(0)) != nullptr);
+    QVERIFY(qobject_cast<CircleDrawingWorkspace*>(tabs->widget(1)) != nullptr);
+
+    // Switch to Tab 2: Ellipse Drawing
+    tabs->setCurrentIndex(2);
+    auto* ellipseWs = qobject_cast<EllipseDrawingWorkspace*>(tabs->widget(2));
+    QVERIFY(ellipseWs != nullptr);
+
+    auto* algoCombo = ellipseWs->findChild<QComboBox*>(QStringLiteral("comboEllipseAlgorithm"));
+    auto* rxSpin = ellipseWs->findChild<QSpinBox*>(QStringLiteral("spinEllipseRx"));
+    auto* rySpin = ellipseWs->findChild<QSpinBox*>(QStringLiteral("spinEllipseRy"));
+    auto* angleSpin = ellipseWs->findChild<QDoubleSpinBox*>(QStringLiteral("spinEllipseDeltaTheta"));
+    auto* runBtn = ellipseWs->findChild<QPushButton*>(QStringLiteral("btnRunEllipseAlgorithm"));
+    QVERIFY(algoCombo && rxSpin && rySpin && angleSpin && runBtn);
+
+    CanvasWidget* canvas = ellipseWs->canvas();
+    PlaybackBar* playback = ellipseWs->playbackBar();
+    QTableWidget* table = ellipseWs->stepTable();
+    QVERIFY(canvas && playback && table);
+
+    // Default Midpoint rx=8, ry=5
+    QCOMPARE(ellipseWs->selectedAlgorithm(), EllipseAlgorithm::Midpoint);
+    QVERIFY(ellipseWs->hasValidTrace());
+    QVERIFY(!angleSpin->isEnabled());
+    QVERIFY(canvas->hasReferenceEllipse());
+    QCOMPARE(static_cast<int>(canvas->currentPixels().size()), 2); // (0, 5) and (0, -5)
+
+    // Table selection syncs Playback and highlights 4 symmetric pixels on interior step
+    table->selectRow(2);
+    QApplication::processEvents();
+    QCOMPARE(playback->currentStep(), 2);
+    QCOMPARE(static_cast<int>(canvas->currentPixels().size()), 4);
+
+    // Switch through all 4 methods
+    for (int idx = 0; idx < 4; ++idx) {
+        algoCombo->setCurrentIndex(idx);
+        QVERIFY(!ellipseWs->hasValidTrace());
+        QCOMPARE(table->rowCount(), 0);
+
+        const bool expectAngle = (idx == 1 || idx == 2);
+        QCOMPARE(angleSpin->isEnabled(), expectAngle);
+
+        QTest::mouseClick(runBtn, Qt::LeftButton);
+        QVERIFY(ellipseWs->hasValidTrace());
+        QVERIFY(table->rowCount() > 0);
+    }
+
+    // Degenerate UI test: rx = 0, ry = 4 runs safely
+    rxSpin->setValue(0);
+    rySpin->setValue(4);
+    QVERIFY(!ellipseWs->hasValidTrace());
+    QTest::mouseClick(runBtn, Qt::LeftButton);
+    QVERIFY(ellipseWs->hasValidTrace());
+    QVERIFY(ellipseWs->currentTrace().isDegenerate);
+    QVERIFY(table->rowCount() > 0);
 }
 
 QTEST_MAIN(SmokeTest)

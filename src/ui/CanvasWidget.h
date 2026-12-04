@@ -32,9 +32,11 @@ public:
 
     void setReferenceLine(const Point2d& start, const Point2d& end);
     void setReferenceCircle(const Point2d& center, double radius);
+    void setReferenceEllipse(const Point2d& center, double rx, double ry);
     void clearReferenceGeometry();
     bool hasReferenceLine() const;
     bool hasReferenceCircle() const;
+    bool hasReferenceEllipse() const;
 
     QPointF worldToScreen(const Point2d& world) const;
     double cellSize() const;
@@ -58,6 +60,12 @@ private:
         double radius = 0.0;
     };
 
+    struct ReferenceEllipse {
+        Point2d center;
+        double rx = 0.0;
+        double ry = 0.0;
+    };
+
     ViewportMetrics computeMetrics() const;
     QRectF pixelCellRect(const Point2i& pixel, const ViewportMetrics& metrics) const;
 
@@ -66,4 +74,5 @@ private:
     std::vector<Point2i> m_currentPixels;
     std::optional<std::pair<Point2d, Point2d>> m_referenceLine;
     std::optional<ReferenceCircle> m_referenceCircle;
+    std::optional<ReferenceEllipse> m_referenceEllipse;
 };

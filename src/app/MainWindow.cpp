@@ -2,6 +2,7 @@
 
 #include "ui/workspaces/CircleDrawingWorkspace.h"
 #include "ui/workspaces/DashboardPage.h"
+#include "ui/workspaces/EllipseDrawingWorkspace.h"
 #include "ui/workspaces/LineDrawingWorkspace.h"
 #include "ui/workspaces/PlaceholderPage.h"
 
@@ -119,6 +120,7 @@ void MainWindow::setupUi()
     rasterTabs->setObjectName(QStringLiteral("rasterizationTabs"));
     rasterTabs->addTab(new LineDrawingWorkspace(rasterTabs), tr("Line Drawing"));
     rasterTabs->addTab(new CircleDrawingWorkspace(rasterTabs), tr("Circle Drawing"));
+    rasterTabs->addTab(new EllipseDrawingWorkspace(rasterTabs), tr("Ellipse Drawing"));
     rasterLayout->addWidget(rasterTabs);
 
     registerPage(
@@ -126,7 +128,7 @@ void MainWindow::setupUi()
         rasterContainer,
         {tr("Rasterization Lab"),
          tr("Rasterization Lab"),
-         tr("Line and circle scan-conversion workspaces")},
+         tr("Line, circle, and ellipse scan-conversion workspaces")},
         QStringLiteral("navBtnRasterization"));
 
     auto* transformPage = new PlaceholderPage(
@@ -538,7 +540,8 @@ void MainWindow::applyStyleSheet()
         QWidget#canvasTraceDemoPage,
         QWidget#rasterizationContainer,
         QWidget#lineDrawingWorkspace,
-        QWidget#circleDrawingWorkspace {
+        QWidget#circleDrawingWorkspace,
+        QWidget#ellipseDrawingWorkspace {
             background-color: #F4F6F9;
         }
 
@@ -578,6 +581,7 @@ void MainWindow::applyStyleSheet()
         QFrame#demoBannerCard,
         QFrame#lineControlCard,
         QFrame#circleControlCard,
+        QFrame#ellipseControlCard,
         QFrame#demoCanvasCard,
         QFrame#stepInfoCard,
         QFrame#stepTableCard {
@@ -596,7 +600,10 @@ void MainWindow::applyStyleSheet()
         QWidget#lineDrawingWorkspace QSpinBox,
         QWidget#circleDrawingWorkspace QComboBox,
         QWidget#circleDrawingWorkspace QSpinBox,
-        QWidget#circleDrawingWorkspace QDoubleSpinBox {
+        QWidget#circleDrawingWorkspace QDoubleSpinBox,
+        QWidget#ellipseDrawingWorkspace QComboBox,
+        QWidget#ellipseDrawingWorkspace QSpinBox,
+        QWidget#ellipseDrawingWorkspace QDoubleSpinBox {
             background-color: #FFFFFF;
             color: #0F2338;
             border: 1px solid #CBD5E1;
@@ -606,7 +613,8 @@ void MainWindow::applyStyleSheet()
         }
 
         QWidget#lineDrawingWorkspace QComboBox QAbstractItemView,
-        QWidget#circleDrawingWorkspace QComboBox QAbstractItemView {
+        QWidget#circleDrawingWorkspace QComboBox QAbstractItemView,
+        QWidget#ellipseDrawingWorkspace QComboBox QAbstractItemView {
             background-color: #FFFFFF;
             color: #0F2338;
             selection-background-color: #D7ECEF;
