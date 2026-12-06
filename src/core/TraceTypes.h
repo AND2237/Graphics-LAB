@@ -247,3 +247,86 @@ struct EllipseTrace {
         return &steps[static_cast<std::size_t>(index)];
     }
 };
+
+enum class TransformType {
+    Translation = 0,
+    Scaling,
+    Rotation,
+    Reflection,
+    Shearing
+};
+
+enum class ReflectionAxis {
+    XAxis = 0,
+    YAxis,
+    Origin,
+    LineYEqualsX
+};
+
+enum class ShearAxis {
+    Horizontal = 0,
+    Vertical
+};
+
+struct TransformOperation {
+    TransformType type = TransformType::Translation;
+
+    // Translation
+    double tx = 0.0;
+    double ty = 0.0;
+
+    // Scaling
+    double sx = 1.0;
+    double sy = 1.0;
+
+    // Rotation
+    double angleDegrees = 0.0;
+    Point2d pivot{0.0, 0.0};
+
+    // Reflection
+    ReflectionAxis reflectionAxis = ReflectionAxis::XAxis;
+
+    // Shearing
+    ShearAxis shearAxis = ShearAxis::Horizontal;
+    double shearFactor = 0.0;
+};
+
+struct TransformStep {
+    int stepIndex = 0;
+    int operationIndex = -1;
+    std::optional<TransformOperation> operation;
+    Matrix3x3 appliedMatrix;
+    Matrix3x3 compositeMatrix;
+    Polygon2d verticesBefore;
+    Polygon2d verticesAfter;
+};
+
+struct TransformTrace {
+    Polygon2d originalPolygon;
+    std::vector<TransformOperation> operations;
+    std::vector<TransformStep> steps;
+    Polygon2d finalPolygon;
+
+    bool isEmpty() const noexcept
+    {
+        return steps.empty();
+    }
+
+    bool isValid() const noexcept
+    {
+        return !steps.empty() && originalPolygon.size() >= 3;
+    }
+
+    int stepCount() const noexcept
+    {
+        return static_cast<int>(steps.size());
+    }
+
+    const TransformStep* stepAt(int index) const noexcept
+    {
+        if (index < 0 || index >= stepCount()) {
+            return nullptr;
+        }
+        return &steps[static_cast<std::size_t>(index)];
+    }
+};

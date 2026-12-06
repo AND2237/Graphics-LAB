@@ -4,15 +4,18 @@
 #include "core/raster/CircleAlgorithms.h"
 #include "core/raster/EllipseAlgorithms.h"
 #include "core/raster/LineAlgorithms.h"
+#include "core/transform/TransformationAlgorithms.h"
 #include "ui/CanvasWidget.h"
 #include "ui/PlaybackBar.h"
 #include "ui/workspaces/CircleDrawingWorkspace.h"
 #include "ui/workspaces/EllipseDrawingWorkspace.h"
 #include "ui/workspaces/LineDrawingWorkspace.h"
+#include "ui/workspaces/TransformWorkspace.h"
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QListWidget>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSpinBox>
@@ -95,6 +98,11 @@ private slots:
     void ellipsePolar();
     void ellipseMidpoint();
     void ellipseWorkspaceIntegration();
+
+    // WP-6 2D Transformations & workspace integration
+    void transformMatricesAndPrimitives();
+    void transformCompositionAndTrace();
+    void transformWorkspaceIntegration();
 };
 
 void SmokeTest::windowLaunchesWithDashboard()
@@ -344,7 +352,14 @@ void SmokeTest::canvasWidgetCoordinatesAndRendering()
     QVERIFY(canvas.hasReferenceCircle());
     canvas.setReferenceEllipse(Point2d{0.0, 0.0}, 6.0, 4.0);
     QVERIFY(canvas.hasReferenceEllipse());
+    canvas.setOriginalPolygon({{1.0, 1.0}, {4.0, 1.0}, {2.0, 3.0}});
+    canvas.setTransformedPolygon({{3.0, 4.0}, {6.0, 4.0}, {4.0, 6.0}});
+    QCOMPARE(static_cast<int>(canvas.originalPolygon().size()), 3);
+    QCOMPARE(static_cast<int>(canvas.transformedPolygon().size()), 3);
     QVERIFY(!canvas.grab().isNull());
+    canvas.clearPolygons();
+    QVERIFY(canvas.originalPolygon().empty());
+    QVERIFY(canvas.transformedPolygon().empty());
 
     canvas.clearCurrentPixels();
     QVERIFY(canvas.currentPixels().empty());
@@ -1163,6 +1178,262 @@ void SmokeTest::ellipseWorkspaceIntegration()
     QVERIFY(ellipseWs->hasValidTrace());
     QVERIFY(ellipseWs->currentTrace().isDegenerate);
     QVERIFY(table->rowCount() > 0);
+}
+
+namespace {
+bool approxEqual(double a, double b, double eps = 1e-6)
+{
+    return std::abs(a - b) <= eps;
+}
+
+bool pointApproxEqual(const Point2d& a, const Point2d& b, double eps = 1e-6)
+{
+    return approxEqual(a.x, b.x, eps) && approxEqual(a.y, b.y, eps);
+}
+
+bool matrixApproxEqual(const Matrix3x3& a, const Matrix3x3& b, double eps = 1e-6)
+{
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            if (!approxEqual(a.at(r, c), b.at(r, c), eps)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+} // namespace
+
+void SmokeTest::transformMatricesAndPrimitives()
+{
+    // A. Identity & multiplication
+    const Matrix3x3 id = makeIdentityMatrix();
+    QVERIFY(pointApproxEqual(transformPoint(id, {3.5, -2.25}), {3.5, -2.25}));
+
+    const Matrix3x3 tExample = makeTranslationMatrix(5.0, -2.0);
+    QVERIFY(matrixApproxEqual(multiplyMatrices(id, tExample), tExample));
+    QVERIFY(matrixApproxEqual(multiplyMatrices(tExample, id), tExample));
+
+    // B. Translation: P=(2,3), tx=5, ty=-2 -> (7,1)
+    QVERIFY(pointApproxEqual(transformPoint(tExample, {2.0, 3.0}), {7.0, 1.0}));
+    const Polygon2d tri{{1.0, 1.0}, {4.0, 1.0}, {2.0, 3.0}};
+    const Polygon2d triT = transformPolygon(tExample, tri);
+    QCOMPARE(static_cast<int>(triT.size()), 3);
+    QVERIFY(pointApproxEqual(triT[0], {6.0, -1.0}));
+    QVERIFY(pointApproxEqual(triT[1], {9.0, -1.0}));
+    QVERIFY(pointApproxEqual(triT[2], {7.0, 1.0}));
+
+    // C. Scaling: P=(3,2), sx=2, sy=3 -> (6,6)
+    const Matrix3x3 sExample = makeScalingMatrix(2.0, 3.0);
+    QVERIFY(pointApproxEqual(transformPoint(sExample, {3.0, 2.0}), {6.0, 6.0}));
+    QVERIFY(pointApproxEqual(transformPoint(makeScalingMatrix(1.0, 1.0), {3.0, 2.0}), {3.0, 2.0}));
+
+    // D. Rotation: P=(3,2), theta=90 deg -> (-2,3)
+    QVERIFY(pointApproxEqual(transformPoint(makeRotationMatrix(90.0), {3.0, 2.0}), {-2.0, 3.0}));
+    QVERIFY(pointApproxEqual(transformPoint(makeRotationMatrix(0.0), {3.0, 2.0}), {3.0, 2.0}));
+    QVERIFY(pointApproxEqual(transformPoint(makeRotationMatrix(180.0), {3.0, 2.0}), {-3.0, -2.0}));
+    QVERIFY(pointApproxEqual(transformPoint(makeRotationMatrix(-90.0), {3.0, 2.0}), {2.0, -3.0}));
+
+    // E. Pivot rotation: C=(2,-1), theta=90 deg
+    const Point2d pivot{2.0, -1.0};
+    const Matrix3x3 pivotMat = makePivotRotationMatrix(90.0, pivot);
+    const Matrix3x3 expectedPivotMat = multiplyMatrices(
+        makeTranslationMatrix(2.0, -1.0),
+        multiplyMatrices(makeRotationMatrix(90.0), makeTranslationMatrix(-2.0, 1.0)));
+    QVERIFY(matrixApproxEqual(pivotMat, expectedPivotMat));
+    QVERIFY(pointApproxEqual(transformPoint(pivotMat, pivot), pivot));
+    QVERIFY(pointApproxEqual(transformPoint(pivotMat, {3.0, -1.0}), {2.0, 0.0}));
+
+    // F. Reflection: all 4 modes on (2,3)
+    QVERIFY(pointApproxEqual(transformPoint(makeReflectionMatrix(ReflectionAxis::XAxis), {2.0, 3.0}), {2.0, -3.0}));
+    QVERIFY(pointApproxEqual(transformPoint(makeReflectionMatrix(ReflectionAxis::YAxis), {2.0, 3.0}), {-2.0, 3.0}));
+    QVERIFY(pointApproxEqual(transformPoint(makeReflectionMatrix(ReflectionAxis::Origin), {2.0, 3.0}), {-2.0, -3.0}));
+    QVERIFY(pointApproxEqual(transformPoint(makeReflectionMatrix(ReflectionAxis::LineYEqualsX), {2.0, 3.0}), {3.0, 2.0}));
+
+    // G. Shearing
+    QVERIFY(pointApproxEqual(transformPoint(makeHorizontalShearMatrix(2.0), {2.0, 3.0}), {8.0, 3.0}));
+    QVERIFY(pointApproxEqual(transformPoint(makeVerticalShearMatrix(1.5), {2.0, 3.0}), {2.0, 6.0}));
+}
+
+void SmokeTest::transformCompositionAndTrace()
+{
+    // H. Composite lecture example: (2,1) -> Scale(2,2) -> (4,2) -> Translate(3,-1) -> (7,1)
+    TransformOperation opScale;
+    opScale.type = TransformType::Scaling;
+    opScale.sx = 2.0;
+    opScale.sy = 2.0;
+
+    TransformOperation opTrans;
+    opTrans.type = TransformType::Translation;
+    opTrans.tx = 3.0;
+    opTrans.ty = -1.0;
+
+    const Matrix3x3 mCombined = composeTransformationSequence({opScale, opTrans});
+    const Matrix3x3 expectedM = multiplyMatrices(makeTranslationMatrix(3.0, -1.0), makeScalingMatrix(2.0, 2.0));
+    QVERIFY(matrixApproxEqual(mCombined, expectedM));
+    QVERIFY(pointApproxEqual(transformPoint(mCombined, {2.0, 1.0}), {7.0, 1.0}));
+
+    // Non-commutativity on P=(1,0)
+    TransformOperation tr2;
+    tr2.type = TransformType::Translation;
+    tr2.tx = 2.0;
+    tr2.ty = 0.0;
+    TransformOperation rot90;
+    rot90.type = TransformType::Rotation;
+    rot90.angleDegrees = 90.0;
+
+    const Point2d tThenR = transformPoint(composeTransformationSequence({tr2, rot90}), {1.0, 0.0});
+    const Point2d rThenT = transformPoint(composeTransformationSequence({rot90, tr2}), {1.0, 0.0});
+    QVERIFY(pointApproxEqual(tThenR, {0.0, 3.0}));
+    QVERIFY(pointApproxEqual(rThenT, {2.0, 1.0}));
+    QVERIFY(!pointApproxEqual(tThenR, rThenT));
+
+    // I. Polygon and Trace
+    const Polygon2d tri{{2.0, 1.0}, {4.0, 1.0}, {2.0, 3.0}};
+    const TransformTrace trace = generateTransformTrace(tri, {opScale, opTrans});
+    QVERIFY(trace.isValid());
+    QCOMPARE(trace.stepCount(), 3); // Step 0 + 2 ops
+    QVERIFY(matrixApproxEqual(trace.steps[0].appliedMatrix, makeIdentityMatrix()));
+    QVERIFY(matrixApproxEqual(trace.steps[0].compositeMatrix, makeIdentityMatrix()));
+    QVERIFY(pointApproxEqual(trace.steps[0].verticesAfter[0], {2.0, 1.0}));
+    QVERIFY(pointApproxEqual(trace.steps[1].verticesBefore[0], {2.0, 1.0}));
+    QVERIFY(pointApproxEqual(trace.steps[1].verticesAfter[0], {4.0, 2.0}));
+    QVERIFY(pointApproxEqual(trace.steps[2].verticesBefore[0], {4.0, 2.0}));
+    QVERIFY(pointApproxEqual(trace.steps[2].verticesAfter[0], {7.0, 1.0}));
+    QVERIFY(matrixApproxEqual(trace.steps[2].compositeMatrix, mCombined));
+
+    // Reordering changes trace
+    const TransformTrace reversed = generateTransformTrace(tri, {opTrans, opScale});
+    QVERIFY(reversed.isValid());
+    QVERIFY(!pointApproxEqual(reversed.finalPolygon[0], trace.finalPolygon[0]));
+
+    // Invalid inputs rejected cleanly
+    QVERIFY(!generateTransformTrace({{0.0, 0.0}, {1.0, 1.0}}, {opScale}).isValid());
+    QVERIFY(!generateTransformTrace({{0.0, 0.0}, {1.0, 1.0}, {std::numeric_limits<double>::quiet_NaN(), 0.0}}, {opScale}).isValid());
+    TransformOperation badOp;
+    badOp.tx = std::numeric_limits<double>::infinity();
+    QVERIFY(!generateTransformTrace(tri, {badOp}).isValid());
+}
+
+void SmokeTest::transformWorkspaceIntegration()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* navTrans = window.findChild<QPushButton*>(QStringLiteral("navBtnTransformations"));
+    QVERIFY(navTrans != nullptr);
+    QTest::mouseClick(navTrans, Qt::LeftButton);
+    QCOMPARE(window.currentPage(), MainWindow::PageId::Transformations);
+
+    auto* ws = window.findChild<TransformWorkspace*>(QStringLiteral("transformWorkspace"));
+    QVERIFY(ws != nullptr);
+
+    auto* presetCombo = ws->findChild<QComboBox*>(QStringLiteral("comboShapePreset"));
+    auto* addVertexBtn = ws->findChild<QPushButton*>(QStringLiteral("btnAddVertex"));
+    auto* removeVertexBtn = ws->findChild<QPushButton*>(QStringLiteral("btnRemoveVertex"));
+    auto* typeCombo = ws->findChild<QComboBox*>(QStringLiteral("comboTransformType"));
+    auto* pivotXSpin = ws->findChild<QDoubleSpinBox*>(QStringLiteral("spinPivotX"));
+    auto* pivotYSpin = ws->findChild<QDoubleSpinBox*>(QStringLiteral("spinPivotY"));
+    auto* addOpBtn = ws->findChild<QPushButton*>(QStringLiteral("btnAddOperation"));
+    auto* moveUpBtn = ws->findChild<QPushButton*>(QStringLiteral("btnMoveOpUp"));
+    auto* moveDownBtn = ws->findChild<QPushButton*>(QStringLiteral("btnMoveOpDown"));
+    auto* removeOpBtn = ws->findChild<QPushButton*>(QStringLiteral("btnRemoveOp"));
+    auto* runBtn = ws->findChild<QPushButton*>(QStringLiteral("btnRunTransform"));
+    QVERIFY(presetCombo && addVertexBtn && removeVertexBtn && typeCombo &&
+            pivotXSpin && pivotYSpin && addOpBtn && moveUpBtn && moveDownBtn &&
+            removeOpBtn && runBtn);
+
+    CanvasWidget* canvas = ws->canvas();
+    PlaybackBar* playback = ws->playbackBar();
+    QTableWidget* vertexEditor = ws->vertexEditorTable();
+    QTableWidget* coordTable = ws->coordinateTraceTable();
+    QListWidget* opList = ws->operationListWidget();
+    QVERIFY(canvas && playback && vertexEditor && coordTable && opList);
+
+    // Initial Triangle (1,1),(4,1),(2,3)
+    QCOMPARE(vertexEditor->rowCount(), 3);
+    QVERIFY(!removeVertexBtn->isEnabled());
+    QVERIFY(ws->hasValidTrace());
+    QCOMPARE(static_cast<int>(canvas->originalPolygon().size()), 3);
+    QCOMPARE(static_cast<int>(canvas->transformedPolygon().size()), 3);
+
+    // Rectangle preset -> 4 vertices; Add/Remove Vertex
+    presetCombo->setCurrentIndex(1);
+    QCOMPARE(vertexEditor->rowCount(), 4);
+    QVERIFY(!ws->hasValidTrace());
+    QVERIFY(removeVertexBtn->isEnabled());
+
+    QTest::mouseClick(addVertexBtn, Qt::LeftButton);
+    QCOMPARE(vertexEditor->rowCount(), 5);
+    QTest::mouseClick(removeVertexBtn, Qt::LeftButton);
+    QCOMPARE(vertexEditor->rowCount(), 4);
+
+    // Back to Triangle
+    presetCombo->setCurrentIndex(0);
+    QCOMPARE(vertexEditor->rowCount(), 3);
+
+    // All 5 types selectable & Rotation pivot controls present
+    QCOMPARE(typeCombo->count(), 5);
+    typeCombo->setCurrentIndex(1); // Scaling (default 2,2)
+    QTest::mouseClick(addOpBtn, Qt::LeftButton);
+    typeCombo->setCurrentIndex(0); // Translation (default 2,3)
+    QTest::mouseClick(addOpBtn, Qt::LeftButton);
+    QCOMPARE(opList->count(), 2);
+
+    // Reorder up/down and remove test
+    opList->setCurrentRow(1);
+    QVERIFY(moveUpBtn->isEnabled());
+    QTest::mouseClick(moveUpBtn, Qt::LeftButton);
+    QCOMPARE(opList->currentRow(), 0);
+    QVERIFY(moveDownBtn->isEnabled());
+    QTest::mouseClick(moveDownBtn, Qt::LeftButton);
+    QCOMPARE(opList->currentRow(), 1);
+
+    // Add Rotation with pivot and remove it
+    typeCombo->setCurrentIndex(2); // Rotation
+    pivotXSpin->setValue(2.0);
+    pivotYSpin->setValue(-1.0);
+    QTest::mouseClick(addOpBtn, Qt::LeftButton);
+    QCOMPARE(opList->count(), 3);
+    opList->setCurrentRow(2);
+    QTest::mouseClick(removeOpBtn, Qt::LeftButton);
+    QCOMPARE(opList->count(), 2);
+
+    // Run 2-op sequence: Scale(2,2) then Translate(2,3)
+    QTest::mouseClick(runBtn, Qt::LeftButton);
+    QVERIFY(ws->hasValidTrace());
+    QCOMPARE(playback->stepCount(), 3);
+    QCOMPARE(playback->currentStep(), 0);
+    QCOMPARE(coordTable->rowCount(), 3);
+
+    auto* btnNext = playback->findChild<QPushButton*>(QStringLiteral("btnNext"));
+    auto* btnPrev = playback->findChild<QPushButton*>(QStringLiteral("btnPrevious"));
+    auto* btnRestart = playback->findChild<QPushButton*>(QStringLiteral("btnRestart"));
+    QVERIFY(btnNext && btnPrev && btnRestart);
+
+    QTest::mouseClick(btnNext, Qt::LeftButton);
+    QCOMPARE(playback->currentStep(), 1);
+    // V0=(1,1) * Scale(2,2) = (2,2)
+    QCOMPARE(coordTable->item(0, 2)->text(), QStringLiteral("(2, 2)"));
+    QVERIFY(pointApproxEqual(canvas->transformedPolygon()[0], {2.0, 2.0}));
+
+    QTest::mouseClick(btnNext, Qt::LeftButton);
+    QCOMPARE(playback->currentStep(), 2);
+    // (2,2) + Translate(2,3) = (4,5)
+    QCOMPARE(coordTable->item(0, 2)->text(), QStringLiteral("(4, 5)"));
+    QVERIFY(pointApproxEqual(canvas->transformedPolygon()[0], {4.0, 5.0}));
+
+    QTest::mouseClick(btnPrev, Qt::LeftButton);
+    QCOMPARE(playback->currentStep(), 1);
+    QTest::mouseClick(btnRestart, Qt::LeftButton);
+    QCOMPARE(playback->currentStep(), 0);
+    QVERIFY(pointApproxEqual(canvas->transformedPolygon()[0], {1.0, 1.0}));
+
+    // Editing vertex invalidates stale trace
+    vertexEditor->item(0, 1)->setText(QStringLiteral("2"));
+    QVERIFY(!ws->hasValidTrace());
+    QCOMPARE(coordTable->rowCount(), 0);
 }
 
 QTEST_MAIN(SmokeTest)

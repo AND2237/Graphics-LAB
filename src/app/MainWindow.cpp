@@ -5,6 +5,7 @@
 #include "ui/workspaces/EllipseDrawingWorkspace.h"
 #include "ui/workspaces/LineDrawingWorkspace.h"
 #include "ui/workspaces/PlaceholderPage.h"
+#include "ui/workspaces/TransformWorkspace.h"
 
 #include <QButtonGroup>
 #include <QEvent>
@@ -131,16 +132,7 @@ void MainWindow::setupUi()
          tr("Line, circle, and ellipse scan-conversion workspaces")},
         QStringLiteral("navBtnRasterization"));
 
-    auto* transformPage = new PlaceholderPage(
-        tr("Transformations Lab"),
-        tr("2D geometric transformations using 3x3 homogeneous matrices."),
-        {tr("Translation, Scaling, Rotation, Reflection, and Shearing"),
-         tr("Arbitrary pivot rotation and composite matrix multiplication order"),
-         tr("Before/after vertex coordinates and step-by-step matrix inspection")},
-        m_stackedWidget);
-    connect(transformPage, &PlaceholderPage::backToDashboardRequested, this, [this]() {
-        navigateTo(PageId::Dashboard);
-    });
+    auto* transformPage = new TransformWorkspace(m_stackedWidget);
     registerPage(
         PageId::Transformations,
         transformPage,
@@ -541,7 +533,10 @@ void MainWindow::applyStyleSheet()
         QWidget#rasterizationContainer,
         QWidget#lineDrawingWorkspace,
         QWidget#circleDrawingWorkspace,
-        QWidget#ellipseDrawingWorkspace {
+        QWidget#ellipseDrawingWorkspace,
+        QWidget#transformWorkspace,
+        QWidget#transformLeftContainer,
+        QScrollArea#transformLeftScroll {
             background-color: #F4F6F9;
         }
 
@@ -582,6 +577,10 @@ void MainWindow::applyStyleSheet()
         QFrame#lineControlCard,
         QFrame#circleControlCard,
         QFrame#ellipseControlCard,
+        QFrame#shapeEditorCard,
+        QFrame#opBuilderCard,
+        QFrame#transformDetailsCard,
+        QFrame#vertexTraceCard,
         QFrame#demoCanvasCard,
         QFrame#stepInfoCard,
         QFrame#stepTableCard {
@@ -603,22 +602,115 @@ void MainWindow::applyStyleSheet()
         QWidget#circleDrawingWorkspace QDoubleSpinBox,
         QWidget#ellipseDrawingWorkspace QComboBox,
         QWidget#ellipseDrawingWorkspace QSpinBox,
-        QWidget#ellipseDrawingWorkspace QDoubleSpinBox {
+        QWidget#ellipseDrawingWorkspace QDoubleSpinBox,
+        QWidget#transformWorkspace QComboBox,
+        QWidget#transformWorkspace QDoubleSpinBox {
             background-color: #FFFFFF;
             color: #0F2338;
             border: 1px solid #CBD5E1;
             border-radius: 5px;
-            padding: 4px 8px;
+            padding: 4px 6px;
             font-size: 12px;
         }
 
         QWidget#lineDrawingWorkspace QComboBox QAbstractItemView,
         QWidget#circleDrawingWorkspace QComboBox QAbstractItemView,
-        QWidget#ellipseDrawingWorkspace QComboBox QAbstractItemView {
+        QWidget#ellipseDrawingWorkspace QComboBox QAbstractItemView,
+        QWidget#transformWorkspace QComboBox QAbstractItemView {
             background-color: #FFFFFF;
             color: #0F2338;
             selection-background-color: #D7ECEF;
             selection-color: #0F2338;
+        }
+
+        QWidget#transformWorkspace QPushButton#btnAddVertex,
+        QWidget#transformWorkspace QPushButton#btnRemoveVertex,
+        QWidget#transformWorkspace QPushButton#btnAddOperation,
+        QWidget#transformWorkspace QPushButton#btnMoveOpUp,
+        QWidget#transformWorkspace QPushButton#btnMoveOpDown,
+        QWidget#transformWorkspace QPushButton#btnRemoveOp {
+            background-color: #EAF2F5;
+            color: #0F2338;
+            border: 1px solid #C6DCE2;
+            border-radius: 5px;
+            padding: 5px 8px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        QWidget#transformWorkspace QPushButton:hover:enabled {
+            background-color: #D7E8EE;
+        }
+
+        QWidget#transformWorkspace QPushButton:disabled {
+            background-color: #F1F5F9;
+            color: #94A3B8;
+            border-color: #E2E8F0;
+        }
+
+        QLabel#orderHintLabel {
+            color: #5A6B7F;
+            font-size: 11px;
+        }
+
+        QListWidget#operationListWidget {
+            background-color: #F8FAFC;
+            color: #0F2338;
+            border: 1px solid #DCE3EC;
+            border-radius: 6px;
+            font-size: 11px;
+            padding: 2px;
+        }
+
+        QListWidget#operationListWidget::item {
+            padding: 4px 6px;
+            border-radius: 4px;
+        }
+
+        QListWidget#operationListWidget::item:selected {
+            background-color: #D7ECEF;
+            color: #0F2338;
+            font-weight: 600;
+        }
+
+        QFrame#matrixPanel {
+            background-color: #F8FAFC;
+            border: 1px solid #DCE3EC;
+            border-radius: 6px;
+        }
+
+        QLabel#matrixTitleLabel {
+            color: #1A6B7C;
+            font-size: 11px;
+            font-weight: 700;
+        }
+
+        QLabel#matrixCellLabel {
+            color: #0F2338;
+            font-family: "Consolas", "Courier New", monospace;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        QTableWidget#vertexEditorTable {
+            background-color: #FFFFFF;
+            color: #1A2433;
+            border: 1px solid #DCE3EC;
+            border-radius: 6px;
+            gridline-color: #E2E8F0;
+            font-size: 11px;
+            selection-background-color: #D7ECEF;
+            selection-color: #0F2338;
+        }
+
+        QTableWidget#vertexEditorTable QHeaderView::section {
+            background-color: #F1F5F9;
+            color: #0F2338;
+            border: none;
+            border-bottom: 1px solid #DCE3EC;
+            padding: 4px;
+            font-size: 11px;
+            font-weight: 700;
         }
 
         QPushButton#btnRunAlgorithm,

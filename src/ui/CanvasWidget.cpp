@@ -134,6 +134,35 @@ bool CanvasWidget::hasReferenceEllipse() const
     return m_referenceEllipse.has_value();
 }
 
+void CanvasWidget::setOriginalPolygon(const Polygon2d& polygon)
+{
+    m_originalPolygon = polygon;
+    update();
+}
+
+void CanvasWidget::setTransformedPolygon(const Polygon2d& polygon)
+{
+    m_transformedPolygon = polygon;
+    update();
+}
+
+void CanvasWidget::clearPolygons()
+{
+    m_originalPolygon.clear();
+    m_transformedPolygon.clear();
+    update();
+}
+
+const Polygon2d& CanvasWidget::originalPolygon() const
+{
+    return m_originalPolygon;
+}
+
+const Polygon2d& CanvasWidget::transformedPolygon() const
+{
+    return m_transformedPolygon;
+}
+
 QPointF CanvasWidget::worldToScreen(const Point2d& world) const
 {
     const ViewportMetrics m = computeMetrics();
@@ -197,12 +226,13 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/)
     const int maxY = static_cast<int>(std::floor(m_worldBounds.ymax));
 
     // Pixel grid lines (cell boundaries at integer +/- 0.5)
+    const int gridStep = (m.cellSize < 4.5) ? 5 : 1;
     painter.setPen(QPen(QColor(QStringLiteral("#E2E8F0")), 1.0));
-    for (int x = minX; x <= maxX + 1; ++x) {
+    for (int x = minX; x <= maxX + 1; x += gridStep) {
         const double sx = worldToScreen(Point2d{static_cast<double>(x) - 0.5, 0.0}).x();
         painter.drawLine(QPointF(sx, m.gridTop), QPointF(sx, m.gridBottom));
     }
-    for (int y = minY; y <= maxY + 1; ++y) {
+    for (int y = minY; y <= maxY + 1; y += gridStep) {
         const double sy = worldToScreen(Point2d{0.0, static_cast<double>(y) - 0.5}).y();
         painter.drawLine(QPointF(m.gridLeft, sy), QPointF(m.gridLeft + m.gridWidth, sy));
     }
@@ -226,7 +256,11 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/)
 
     // Numeric coordinate labels (adaptive interval to avoid overlap on small sizes)
     int labelStep = 1;
-    if (m.cellSize < 8.0) {
+    if (m.cellSize < 3.0) {
+        labelStep = 50;
+    } else if (m.cellSize < 5.0) {
+        labelStep = 20;
+    } else if (m.cellSize < 8.0) {
         labelStep = 10;
     } else if (m.cellSize < 14.0) {
         labelStep = 5;
@@ -334,6 +368,69 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/)
         painter.setBrush(QColor(QStringLiteral("#2563EB")));
         painter.drawEllipse(centerScreen, 3.0, 3.0);
         painter.setRenderHint(QPainter::Antialiasing, false);
+    }
+
+    auto drawPolygonOverlay = [this, &painter](const Polygon2d& poly,
+                                               const QPen& strokePen,
+                                               const QColor& fillColor,
+                                               const QColor& vertexFill,
+                                               const QColor& vertexBorder,
+                                               double vertexRadius,
+                                               bool showLabels) {
+        if (poly.size() < 3) {
+            return;
+        }
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        QPolygonF screenPoly;
+        screenPoly.reserve(static_cast<int>(poly.size()));
+        for (const Point2d& pt : poly) {
+            screenPoly << worldToScreen(pt);
+        }
+        painter.setPen(strokePen);
+        painter.setBrush(fillColor);
+        painter.drawPolygon(screenPoly);
+
+        QFont vFont = font();
+        vFont.setPointSize(8);
+        vFont.setBold(true);
+        painter.setFont(vFont);
+
+        for (int i = 0; i < screenPoly.size(); ++i) {
+            const QPointF& sp = screenPoly[i];
+            painter.setPen(QPen(vertexBorder, 1.5));
+            painter.setBrush(vertexFill);
+            painter.drawEllipse(sp, vertexRadius, vertexRadius);
+
+            if (showLabels) {
+                painter.setPen(QColor(QStringLiteral("#0F2338")));
+                painter.drawText(QRectF(sp.x() + 6.0, sp.y() - 16.0, 34.0, 16.0),
+                                 Qt::AlignLeft | Qt::AlignVCenter,
+                                 QStringLiteral("V%1").arg(i));
+            }
+        }
+        painter.setRenderHint(QPainter::Antialiasing, false);
+    };
+
+    if (!m_originalPolygon.empty()) {
+        drawPolygonOverlay(
+            m_originalPolygon,
+            QPen(QColor(QStringLiteral("#2563EB")), 1.75, Qt::DashLine),
+            QColor(37, 99, 235, 22),
+            QColor(QStringLiteral("#2563EB")),
+            QColor(QStringLiteral("#1D4ED8")),
+            3.5,
+            false);
+    }
+
+    if (!m_transformedPolygon.empty()) {
+        drawPolygonOverlay(
+            m_transformedPolygon,
+            QPen(QColor(QStringLiteral("#0F766E")), 2.25, Qt::SolidLine),
+            QColor(26, 107, 124, 42),
+            QColor(QStringLiteral("#F59E0B")),
+            QColor(QStringLiteral("#92400E")),
+            4.2,
+            true);
     }
 
     // Current / active pixels highlight (distinguished by color and inner frame/marker)

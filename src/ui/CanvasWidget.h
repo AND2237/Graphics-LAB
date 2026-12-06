@@ -38,6 +38,12 @@ public:
     bool hasReferenceCircle() const;
     bool hasReferenceEllipse() const;
 
+    void setOriginalPolygon(const Polygon2d& polygon);
+    void setTransformedPolygon(const Polygon2d& polygon);
+    void clearPolygons();
+    const Polygon2d& originalPolygon() const;
+    const Polygon2d& transformedPolygon() const;
+
     QPointF worldToScreen(const Point2d& world) const;
     double cellSize() const;
 
@@ -75,4 +81,6 @@ private:
     std::optional<std::pair<Point2d, Point2d>> m_referenceLine;
     std::optional<ReferenceCircle> m_referenceCircle;
     std::optional<ReferenceEllipse> m_referenceEllipse;
+    Polygon2d m_originalPolygon;
+    Polygon2d m_transformedPolygon;
 };

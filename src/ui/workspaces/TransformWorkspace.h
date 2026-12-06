@@ -1,0 +1,109 @@
+#pragma once
+
+#include "core/GeometryTypes.h"
+#include "core/TraceTypes.h"
+
+#include <QWidget>
+
+#include <array>
+#include <vector>
+
+class CanvasWidget;
+class PlaybackBar;
+class QComboBox;
+class QDoubleSpinBox;
+class QLabel;
+class QListWidget;
+class QPushButton;
+class QStackedWidget;
+class QTableWidget;
+class QTableWidgetItem;
+
+class TransformWorkspace : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit TransformWorkspace(QWidget* parent = nullptr);
+
+    CanvasWidget* canvas() const;
+    PlaybackBar* playbackBar() const;
+    QTableWidget* vertexEditorTable() const;
+    QTableWidget* coordinateTraceTable() const;
+    QListWidget* operationListWidget() const;
+    const TransformTrace& currentTrace() const;
+    bool hasValidTrace() const;
+    int currentStep() const;
+
+public slots:
+    void addVertex();
+    void removeSelectedVertex();
+    void addOperation();
+    void removeSelectedOperation();
+    void moveSelectedOperationUp();
+    void moveSelectedOperationDown();
+    void runSequence();
+
+private slots:
+    void onPresetChanged(int index);
+    void onVertexItemChanged(QTableWidgetItem* item);
+    void onTransformTypeChanged(int index);
+    void onOperationSelectionChanged();
+    void onPlaybackStepChanged(int index);
+
+private:
+    void loadPresetPolygon(int presetIndex);
+    void setPolygonInEditor(const Polygon2d& polygon);
+    Polygon2d readPolygonFromEditor(bool* ok = nullptr) const;
+    TransformOperation readCurrentOperationInput() const;
+    QString formatOperationLabel(int orderNumber, const TransformOperation& op) const;
+    QString formatMatrixNumber(double value) const;
+    void refreshOperationListLabels();
+    void updateActionButtons();
+    void invalidateTrace();
+    void applyStepToUi(int index);
+    void updateMatrixGrid(const std::array<QLabel*, 9>& cells, const Matrix3x3& matrix);
+    QString buildStepExplanation(const TransformStep& step) const;
+    Rect2d computeWorldBounds(const TransformTrace& trace) const;
+
+    std::vector<TransformOperation> m_operations;
+    TransformTrace m_trace;
+    bool m_traceValid = false;
+
+    // Shape editor
+    QComboBox* m_presetCombo = nullptr;
+    QTableWidget* m_vertexEditorTable = nullptr;
+    QPushButton* m_addVertexBtn = nullptr;
+    QPushButton* m_removeVertexBtn = nullptr;
+
+    // Operation builder
+    QComboBox* m_transformTypeCombo = nullptr;
+    QStackedWidget* m_paramStack = nullptr;
+    QDoubleSpinBox* m_txSpin = nullptr;
+    QDoubleSpinBox* m_tySpin = nullptr;
+    QDoubleSpinBox* m_sxSpin = nullptr;
+    QDoubleSpinBox* m_sySpin = nullptr;
+    QDoubleSpinBox* m_angleSpin = nullptr;
+    QDoubleSpinBox* m_pivotXSpin = nullptr;
+    QDoubleSpinBox* m_pivotYSpin = nullptr;
+    QComboBox* m_reflectionCombo = nullptr;
+    QComboBox* m_shearAxisCombo = nullptr;
+    QDoubleSpinBox* m_shearFactorSpin = nullptr;
+    QPushButton* m_addOpBtn = nullptr;
+
+    QListWidget* m_operationList = nullptr;
+    QPushButton* m_moveUpBtn = nullptr;
+    QPushButton* m_moveDownBtn = nullptr;
+    QPushButton* m_removeOpBtn = nullptr;
+    QPushButton* m_runBtn = nullptr;
+
+    // Visualization & inspection
+    CanvasWidget* m_canvas = nullptr;
+    PlaybackBar* m_playbackBar = nullptr;
+    QLabel* m_summaryLabel = nullptr;
+    QLabel* m_stepValue = nullptr;
+    QLabel* m_opValue = nullptr;
+    std::array<QLabel*, 9> m_appliedMatrixLabels{};
+    std::array<QLabel*, 9> m_compositeMatrixLabels{};
+    QLabel* m_explanationValue = nullptr;
+    QTableWidget* m_coordTraceTable = nullptr;
+};
