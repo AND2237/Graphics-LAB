@@ -21,6 +21,8 @@ set(GRAPHICS_LAB_UI_SOURCES
     src/core/raster/EllipseAlgorithms.cpp
     src/core/transform/TransformationAlgorithms.h
     src/core/transform/TransformationAlgorithms.cpp
+    src/core/clipping/ClippingAlgorithms.h
+    src/core/clipping/ClippingAlgorithms.cpp
     src/app/MainWindow.h
     src/app/MainWindow.cpp
     src/ui/CanvasWidget.h
@@ -35,6 +37,8 @@ set(GRAPHICS_LAB_UI_SOURCES
     src/ui/workspaces/EllipseDrawingWorkspace.cpp
     src/ui/workspaces/TransformWorkspace.h
     src/ui/workspaces/TransformWorkspace.cpp
+    src/ui/workspaces/ClippingWorkspace.h
+    src/ui/workspaces/ClippingWorkspace.cpp
     src/ui/workspaces/DashboardPage.h
     src/ui/workspaces/DashboardPage.cpp
     src/ui/workspaces/PlaceholderPage.h

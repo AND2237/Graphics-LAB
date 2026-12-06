@@ -163,6 +163,134 @@ const Polygon2d& CanvasWidget::transformedPolygon() const
     return m_transformedPolygon;
 }
 
+void CanvasWidget::setClipWindow(const Rect2d& window, ClipBoundary highlightedBoundary)
+{
+    m_clipWindow = window;
+    m_highlightedBoundary = highlightedBoundary;
+    update();
+}
+
+void CanvasWidget::clearClipWindow()
+{
+    m_clipWindow.reset();
+    m_highlightedBoundary = ClipBoundary::None;
+    update();
+}
+
+std::optional<Rect2d> CanvasWidget::clipWindow() const
+{
+    return m_clipWindow;
+}
+
+ClipBoundary CanvasWidget::highlightedClipBoundary() const
+{
+    return m_highlightedBoundary;
+}
+
+void CanvasWidget::setViewportWindow(const Rect2d& viewport)
+{
+    m_viewportWindow = viewport;
+    update();
+}
+
+void CanvasWidget::clearViewportWindow()
+{
+    m_viewportWindow.reset();
+    update();
+}
+
+std::optional<Rect2d> CanvasWidget::viewportWindow() const
+{
+    return m_viewportWindow;
+}
+
+void CanvasWidget::setClipPoint(const Point2d& point, std::optional<bool> accepted)
+{
+    m_clipPoint = ClipPointState{point, accepted};
+    update();
+}
+
+void CanvasWidget::clearClipPoint()
+{
+    m_clipPoint.reset();
+    update();
+}
+
+std::optional<Point2d> CanvasWidget::clipPoint() const
+{
+    return m_clipPoint.has_value() ? std::optional<Point2d>(m_clipPoint->point) : std::nullopt;
+}
+
+std::optional<bool> CanvasWidget::clipPointAccepted() const
+{
+    return m_clipPoint.has_value() ? m_clipPoint->accepted : std::nullopt;
+}
+
+void CanvasWidget::setOriginalSegment(const Point2d& p1, const Point2d& p2)
+{
+    m_originalSegment = std::make_pair(p1, p2);
+    update();
+}
+
+void CanvasWidget::clearOriginalSegment()
+{
+    m_originalSegment.reset();
+    update();
+}
+
+bool CanvasWidget::hasOriginalSegment() const
+{
+    return m_originalSegment.has_value();
+}
+
+void CanvasWidget::setClippedSegment(const Point2d& p1, const Point2d& p2, bool accepted)
+{
+    m_clippedSegment = ClippedSegmentState{p1, p2, accepted};
+    update();
+}
+
+void CanvasWidget::clearClippedSegment()
+{
+    m_clippedSegment.reset();
+    update();
+}
+
+bool CanvasWidget::hasClippedSegment() const
+{
+    return m_clippedSegment.has_value();
+}
+
+void CanvasWidget::setHighlightPoint(const Point2d& point)
+{
+    m_highlightPoint = point;
+    update();
+}
+
+void CanvasWidget::clearHighlightPoint()
+{
+    m_highlightPoint.reset();
+    update();
+}
+
+std::optional<Point2d> CanvasWidget::highlightPoint() const
+{
+    return m_highlightPoint;
+}
+
+void CanvasWidget::clearClippingOverlays()
+{
+    m_clipWindow.reset();
+    m_highlightedBoundary = ClipBoundary::None;
+    m_viewportWindow.reset();
+    m_clipPoint.reset();
+    m_originalSegment.reset();
+    m_clippedSegment.reset();
+    m_highlightPoint.reset();
+    m_originalPolygon.clear();
+    m_transformedPolygon.clear();
+    update();
+}
+
 QPointF CanvasWidget::worldToScreen(const Point2d& world) const
 {
     const ViewportMetrics m = computeMetrics();
@@ -370,6 +498,75 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/)
         painter.setRenderHint(QPainter::Antialiasing, false);
     }
 
+    if (m_clipWindow.has_value() && m_clipWindow->isValid()) {
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QPointF tl = worldToScreen(Point2d{m_clipWindow->xmin, m_clipWindow->ymax});
+        const QPointF br = worldToScreen(Point2d{m_clipWindow->xmax, m_clipWindow->ymin});
+        const QRectF winRect = QRectF(tl, br).normalized();
+
+        painter.setPen(QPen(QColor(QStringLiteral("#1E293B")), 2.0, Qt::SolidLine));
+        painter.setBrush(QColor(26, 107, 124, 18));
+        painter.drawRect(winRect);
+
+        if (m_highlightedBoundary != ClipBoundary::None) {
+            QPen highlightPen(QColor(QStringLiteral("#D97706")), 3.5, Qt::SolidLine);
+            painter.setPen(highlightPen);
+            switch (m_highlightedBoundary) {
+            case ClipBoundary::Left:
+                painter.drawLine(winRect.topLeft(), winRect.bottomLeft());
+                break;
+            case ClipBoundary::Right:
+                painter.drawLine(winRect.topRight(), winRect.bottomRight());
+                break;
+            case ClipBoundary::Bottom:
+                painter.drawLine(winRect.bottomLeft(), winRect.bottomRight());
+                break;
+            case ClipBoundary::Top:
+                painter.drawLine(winRect.topLeft(), winRect.topRight());
+                break;
+            case ClipBoundary::None:
+                break;
+            }
+        }
+
+        QFont wFont = font();
+        wFont.setPointSize(8);
+        wFont.setBold(true);
+        painter.setFont(wFont);
+        painter.setPen(QColor(QStringLiteral("#1E293B")));
+        const double wLabelY = (winRect.top() > m.gridTop + 16.0)
+            ? winRect.top() - 16.0
+            : winRect.top() + 2.0;
+        painter.drawText(QRectF(winRect.left() + 2.0, wLabelY, 64.0, 15.0),
+                         Qt::AlignLeft | Qt::AlignVCenter,
+                         QStringLiteral("Window"));
+        painter.setRenderHint(QPainter::Antialiasing, false);
+    }
+
+    if (m_viewportWindow.has_value() && m_viewportWindow->isValid()) {
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QPointF tl = worldToScreen(Point2d{m_viewportWindow->xmin, m_viewportWindow->ymax});
+        const QPointF br = worldToScreen(Point2d{m_viewportWindow->xmax, m_viewportWindow->ymin});
+        const QRectF vpRect = QRectF(tl, br).normalized();
+
+        painter.setPen(QPen(QColor(QStringLiteral("#7C3AED")), 2.0, Qt::SolidLine));
+        painter.setBrush(QColor(124, 58, 237, 20));
+        painter.drawRect(vpRect);
+
+        QFont vpFont = font();
+        vpFont.setPointSize(8);
+        vpFont.setBold(true);
+        painter.setFont(vpFont);
+        painter.setPen(QColor(QStringLiteral("#6D28D9")));
+        const double vpLabelY = (vpRect.top() > m.gridTop + 16.0)
+            ? vpRect.top() - 16.0
+            : vpRect.top() + 2.0;
+        painter.drawText(QRectF(vpRect.left() + 2.0, vpLabelY, 72.0, 15.0),
+                         Qt::AlignLeft | Qt::AlignVCenter,
+                         QStringLiteral("Viewport"));
+        painter.setRenderHint(QPainter::Antialiasing, false);
+    }
+
     auto drawPolygonOverlay = [this, &painter](const Polygon2d& poly,
                                                const QPen& strokePen,
                                                const QColor& fillColor,
@@ -431,6 +628,83 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/)
             QColor(QStringLiteral("#92400E")),
             4.2,
             true);
+    }
+
+    if (m_originalSegment.has_value()) {
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QPointF p1 = worldToScreen(m_originalSegment->first);
+        const QPointF p2 = worldToScreen(m_originalSegment->second);
+        painter.setPen(QPen(QColor(QStringLiteral("#2563EB")), 1.8, Qt::DashLine));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawLine(p1, p2);
+        painter.setPen(QPen(QColor(QStringLiteral("#1D4ED8")), 1.5));
+        painter.setBrush(QColor(QStringLiteral("#2563EB")));
+        painter.drawEllipse(p1, 3.5, 3.5);
+        painter.drawEllipse(p2, 3.5, 3.5);
+        painter.setRenderHint(QPainter::Antialiasing, false);
+    }
+
+    if (m_clippedSegment.has_value()) {
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QPointF p1 = worldToScreen(m_clippedSegment->p1);
+        const QPointF p2 = worldToScreen(m_clippedSegment->p2);
+        const QColor lineColor = m_clippedSegment->accepted
+            ? QColor(QStringLiteral("#0F766E"))
+            : QColor(QStringLiteral("#DC2626"));
+        const QColor borderColor = m_clippedSegment->accepted
+            ? QColor(QStringLiteral("#115E59"))
+            : QColor(QStringLiteral("#991B1B"));
+        painter.setPen(QPen(lineColor, 3.0, Qt::SolidLine));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawLine(p1, p2);
+        painter.setPen(QPen(borderColor, 1.5));
+        painter.setBrush(lineColor);
+        painter.drawEllipse(p1, 4.5, 4.5);
+        painter.drawEllipse(p2, 4.5, 4.5);
+        painter.setRenderHint(QPainter::Antialiasing, false);
+    }
+
+    if (m_clipPoint.has_value()) {
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QPointF sp = worldToScreen(m_clipPoint->point);
+        QColor fillColor(QStringLiteral("#2563EB"));
+        QColor ringColor(QStringLiteral("#1D4ED8"));
+        if (m_clipPoint->accepted.has_value()) {
+            if (*m_clipPoint->accepted) {
+                fillColor = QColor(QStringLiteral("#059669"));
+                ringColor = QColor(QStringLiteral("#065F46"));
+            } else {
+                fillColor = QColor(QStringLiteral("#DC2626"));
+                ringColor = QColor(QStringLiteral("#991B1B"));
+            }
+        }
+        painter.setPen(QPen(ringColor, 2.0));
+        painter.setBrush(fillColor);
+        painter.drawEllipse(sp, 5.5, 5.5);
+
+        QFont pFont = font();
+        pFont.setPointSize(8);
+        pFont.setBold(true);
+        painter.setFont(pFont);
+        painter.setPen(QColor(QStringLiteral("#0F2338")));
+        painter.drawText(QRectF(sp.x() + 7.0, sp.y() - 16.0, 24.0, 16.0),
+                         Qt::AlignLeft | Qt::AlignVCenter,
+                         QStringLiteral("P"));
+        painter.setRenderHint(QPainter::Antialiasing, false);
+    }
+
+    if (m_highlightPoint.has_value()) {
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QPointF sp = worldToScreen(*m_highlightPoint);
+        QPolygonF diamond;
+        diamond << QPointF(sp.x(), sp.y() - 6.0)
+                << QPointF(sp.x() + 6.0, sp.y())
+                << QPointF(sp.x(), sp.y() + 6.0)
+                << QPointF(sp.x() - 6.0, sp.y());
+        painter.setPen(QPen(QColor(QStringLiteral("#92400E")), 1.8));
+        painter.setBrush(QColor(QStringLiteral("#F59E0B")));
+        painter.drawPolygon(diamond);
+        painter.setRenderHint(QPainter::Antialiasing, false);
     }
 
     // Current / active pixels highlight (distinguished by color and inner frame/marker)

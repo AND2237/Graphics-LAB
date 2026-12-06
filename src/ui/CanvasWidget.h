@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/GeometryTypes.h"
+#include "core/TraceTypes.h"
 
 #include <QPointF>
 #include <QWidget>
@@ -44,6 +45,34 @@ public:
     const Polygon2d& originalPolygon() const;
     const Polygon2d& transformedPolygon() const;
 
+    void setClipWindow(const Rect2d& window, ClipBoundary highlightedBoundary = ClipBoundary::None);
+    void clearClipWindow();
+    std::optional<Rect2d> clipWindow() const;
+    ClipBoundary highlightedClipBoundary() const;
+
+    void setViewportWindow(const Rect2d& viewport);
+    void clearViewportWindow();
+    std::optional<Rect2d> viewportWindow() const;
+
+    void setClipPoint(const Point2d& point, std::optional<bool> accepted = std::nullopt);
+    void clearClipPoint();
+    std::optional<Point2d> clipPoint() const;
+    std::optional<bool> clipPointAccepted() const;
+
+    void setOriginalSegment(const Point2d& p1, const Point2d& p2);
+    void clearOriginalSegment();
+    bool hasOriginalSegment() const;
+
+    void setClippedSegment(const Point2d& p1, const Point2d& p2, bool accepted = true);
+    void clearClippedSegment();
+    bool hasClippedSegment() const;
+
+    void setHighlightPoint(const Point2d& point);
+    void clearHighlightPoint();
+    std::optional<Point2d> highlightPoint() const;
+
+    void clearClippingOverlays();
+
     QPointF worldToScreen(const Point2d& world) const;
     double cellSize() const;
 
@@ -72,6 +101,17 @@ private:
         double ry = 0.0;
     };
 
+    struct ClipPointState {
+        Point2d point;
+        std::optional<bool> accepted;
+    };
+
+    struct ClippedSegmentState {
+        Point2d p1;
+        Point2d p2;
+        bool accepted = true;
+    };
+
     ViewportMetrics computeMetrics() const;
     QRectF pixelCellRect(const Point2i& pixel, const ViewportMetrics& metrics) const;
 
@@ -83,4 +123,11 @@ private:
     std::optional<ReferenceEllipse> m_referenceEllipse;
     Polygon2d m_originalPolygon;
     Polygon2d m_transformedPolygon;
+    std::optional<Rect2d> m_clipWindow;
+    ClipBoundary m_highlightedBoundary = ClipBoundary::None;
+    std::optional<Rect2d> m_viewportWindow;
+    std::optional<ClipPointState> m_clipPoint;
+    std::optional<std::pair<Point2d, Point2d>> m_originalSegment;
+    std::optional<ClippedSegmentState> m_clippedSegment;
+    std::optional<Point2d> m_highlightPoint;
 };

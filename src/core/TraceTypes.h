@@ -330,3 +330,177 @@ struct TransformTrace {
         return &steps[static_cast<std::size_t>(index)];
     }
 };
+
+enum class ClipBoundary {
+    None = 0,
+    Left,
+    Right,
+    Bottom,
+    Top
+};
+
+enum class ClipDecision {
+    Initial = 0,
+    Inside,
+    Outside,
+    TrivialAccept,
+    TrivialReject,
+    ClipEdge,
+    RejectConstraint,
+    UpdateEnter,
+    UpdateLeave,
+    KeepConstraint,
+    KeepParallel
+};
+
+enum class ClipAlgorithm {
+    Point = 0,
+    CohenSutherland,
+    LiangBarsky,
+    SutherlandHodgman,
+    WindowToViewport
+};
+
+struct PointClipTrace {
+    Rect2d window;
+    Point2d point;
+    bool accepted = false;
+    bool xInside = false;
+    bool yInside = false;
+    bool valid = false;
+
+    bool isValid() const noexcept
+    {
+        return valid && window.isValid();
+    }
+};
+
+struct LineClipStep {
+    int stepIndex = 0;
+    ClipDecision decision = ClipDecision::Initial;
+    ClipBoundary activeBoundary = ClipBoundary::None;
+    Point2d p1;
+    Point2d p2;
+    std::uint8_t outcode1 = 0;
+    std::uint8_t outcode2 = 0;
+    double p = 0.0;
+    double q = 0.0;
+    std::optional<double> r;
+    double tEnter = 0.0;
+    double tLeave = 1.0;
+    std::optional<Point2d> intersection;
+    bool visible = false;
+};
+
+struct LineClipTrace {
+    ClipAlgorithm algorithm = ClipAlgorithm::CohenSutherland;
+    Rect2d window;
+    Point2d originalP1;
+    Point2d originalP2;
+    std::optional<Point2d> clippedP1;
+    std::optional<Point2d> clippedP2;
+    bool accepted = false;
+    bool terminatedByGuard = false;
+    std::vector<LineClipStep> steps;
+
+    bool isEmpty() const noexcept
+    {
+        return steps.empty();
+    }
+
+    bool isValid() const noexcept
+    {
+        return !steps.empty() && window.isValid() && !terminatedByGuard;
+    }
+
+    int stepCount() const noexcept
+    {
+        return static_cast<int>(steps.size());
+    }
+
+    const LineClipStep* stepAt(int index) const noexcept
+    {
+        if (index < 0 || index >= stepCount()) {
+            return nullptr;
+        }
+        return &steps[static_cast<std::size_t>(index)];
+    }
+};
+
+enum class PolygonClipCase {
+    Initial = 0,
+    InToIn,
+    InToOut,
+    OutToOut,
+    OutToIn
+};
+
+struct PolygonClipEdgeStep {
+    Point2d edgeStart;
+    Point2d edgeEnd;
+    bool startInside = false;
+    bool endInside = false;
+    PolygonClipCase clipCase = PolygonClipCase::Initial;
+    std::optional<Point2d> intersection;
+    Polygon2d emittedVertices;
+};
+
+struct PolygonClipStep {
+    int stepIndex = 0;
+    ClipBoundary boundary = ClipBoundary::None;
+    double boundaryValue = 0.0;
+    Polygon2d inputPolygon;
+    Polygon2d outputPolygon;
+    std::vector<PolygonClipEdgeStep> edgeSteps;
+};
+
+struct PolygonClipTrace {
+    Rect2d window;
+    Polygon2d originalPolygon;
+    Polygon2d clippedPolygon;
+    std::vector<PolygonClipStep> steps;
+
+    bool isEmpty() const noexcept
+    {
+        return steps.empty();
+    }
+
+    bool isValid() const noexcept
+    {
+        return !steps.empty() && window.isValid() && originalPolygon.size() >= 3;
+    }
+
+    int stepCount() const noexcept
+    {
+        return static_cast<int>(steps.size());
+    }
+
+    const PolygonClipStep* stepAt(int index) const noexcept
+    {
+        if (index < 0 || index >= stepCount()) {
+            return nullptr;
+        }
+        return &steps[static_cast<std::size_t>(index)];
+    }
+};
+
+struct WindowViewportTrace {
+    Rect2d window;
+    Rect2d viewport;
+    double sx = 1.0;
+    double sy = 1.0;
+    double tx = 0.0;
+    double ty = 0.0;
+    Matrix3x3 matrix;
+    Polygon2d windowPolygon;
+    Polygon2d viewportPolygon;
+    bool hasPoint = false;
+    Point2d windowPoint;
+    Point2d viewportPoint;
+    bool valid = false;
+
+    bool isValid() const noexcept
+    {
+        return valid && window.isValid() && viewport.isValid();
+    }
+};

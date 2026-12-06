@@ -1,6 +1,7 @@
 #include "app/MainWindow.h"
 
 #include "ui/workspaces/CircleDrawingWorkspace.h"
+#include "ui/workspaces/ClippingWorkspace.h"
 #include "ui/workspaces/DashboardPage.h"
 #include "ui/workspaces/EllipseDrawingWorkspace.h"
 #include "ui/workspaces/LineDrawingWorkspace.h"
@@ -141,16 +142,7 @@ void MainWindow::setupUi()
          tr("2D homogeneous matrix transformations workspace")},
         QStringLiteral("navBtnTransformations"));
 
-    auto* clippingPage = new PlaceholderPage(
-        tr("Clipping Lab"),
-        tr("Clipping algorithms and window-to-viewport coordinate mapping."),
-        {tr("Point-in-window, Cohen-Sutherland, and Liang-Barsky line clipping"),
-         tr("Sutherland-Hodgman polygon clipping against rectangular windows"),
-         tr("Window-to-viewport mapping with step-level boundary decisions")},
-        m_stackedWidget);
-    connect(clippingPage, &PlaceholderPage::backToDashboardRequested, this, [this]() {
-        navigateTo(PageId::Dashboard);
-    });
+    auto* clippingPage = new ClippingWorkspace(m_stackedWidget);
     registerPage(
         PageId::Clipping,
         clippingPage,
@@ -581,6 +573,11 @@ void MainWindow::applyStyleSheet()
         QFrame#opBuilderCard,
         QFrame#transformDetailsCard,
         QFrame#vertexTraceCard,
+        QFrame#clipModeCard,
+        QFrame#clipWindowCard,
+        QFrame#clipInputCard,
+        QFrame#clipInfoCard,
+        QFrame#clipTableCard,
         QFrame#demoCanvasCard,
         QFrame#stepInfoCard,
         QFrame#stepTableCard {
@@ -595,6 +592,19 @@ void MainWindow::applyStyleSheet()
             font-weight: 600;
         }
 
+        QLabel#clipValidationLabel {
+            color: #B91C1C;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        QWidget#clippingWorkspace QScrollArea#clipLeftScroll,
+        QWidget#clippingWorkspace QScrollArea#clipLeftScroll > QWidget#qt_scrollarea_viewport,
+        QWidget#clippingWorkspace QWidget#clipLeftContainer {
+            background-color: #F4F7FA;
+            border: none;
+        }
+
         QWidget#lineDrawingWorkspace QComboBox,
         QWidget#lineDrawingWorkspace QSpinBox,
         QWidget#circleDrawingWorkspace QComboBox,
@@ -604,19 +614,22 @@ void MainWindow::applyStyleSheet()
         QWidget#ellipseDrawingWorkspace QSpinBox,
         QWidget#ellipseDrawingWorkspace QDoubleSpinBox,
         QWidget#transformWorkspace QComboBox,
-        QWidget#transformWorkspace QDoubleSpinBox {
+        QWidget#transformWorkspace QDoubleSpinBox,
+        QWidget#clippingWorkspace QComboBox,
+        QWidget#clippingWorkspace QDoubleSpinBox {
             background-color: #FFFFFF;
             color: #0F2338;
             border: 1px solid #CBD5E1;
             border-radius: 5px;
-            padding: 4px 6px;
-            font-size: 12px;
+            padding: 3px 4px;
+            font-size: 11px;
         }
 
         QWidget#lineDrawingWorkspace QComboBox QAbstractItemView,
         QWidget#circleDrawingWorkspace QComboBox QAbstractItemView,
         QWidget#ellipseDrawingWorkspace QComboBox QAbstractItemView,
-        QWidget#transformWorkspace QComboBox QAbstractItemView {
+        QWidget#transformWorkspace QComboBox QAbstractItemView,
+        QWidget#clippingWorkspace QComboBox QAbstractItemView {
             background-color: #FFFFFF;
             color: #0F2338;
             selection-background-color: #D7ECEF;
@@ -628,7 +641,9 @@ void MainWindow::applyStyleSheet()
         QWidget#transformWorkspace QPushButton#btnAddOperation,
         QWidget#transformWorkspace QPushButton#btnMoveOpUp,
         QWidget#transformWorkspace QPushButton#btnMoveOpDown,
-        QWidget#transformWorkspace QPushButton#btnRemoveOp {
+        QWidget#transformWorkspace QPushButton#btnRemoveOp,
+        QWidget#clippingWorkspace QPushButton#btnClipAddVertex,
+        QWidget#clippingWorkspace QPushButton#btnClipRemoveVertex {
             background-color: #EAF2F5;
             color: #0F2338;
             border: 1px solid #C6DCE2;
@@ -638,11 +653,13 @@ void MainWindow::applyStyleSheet()
             font-weight: 600;
         }
 
-        QWidget#transformWorkspace QPushButton:hover:enabled {
+        QWidget#transformWorkspace QPushButton:hover:enabled,
+        QWidget#clippingWorkspace QPushButton:hover:enabled {
             background-color: #D7E8EE;
         }
 
-        QWidget#transformWorkspace QPushButton:disabled {
+        QWidget#transformWorkspace QPushButton:disabled,
+        QWidget#clippingWorkspace QPushButton:disabled {
             background-color: #F1F5F9;
             color: #94A3B8;
             border-color: #E2E8F0;
@@ -714,6 +731,7 @@ void MainWindow::applyStyleSheet()
         }
 
         QPushButton#btnRunAlgorithm,
+        QPushButton#btnRunClipping,
         QPushButton[runAction="true"] {
             background-color: #1A6B7C;
             color: #FFFFFF;
@@ -725,6 +743,7 @@ void MainWindow::applyStyleSheet()
         }
 
         QPushButton#btnRunAlgorithm:hover,
+        QPushButton#btnRunClipping:hover,
         QPushButton[runAction="true"]:hover {
             background-color: #145360;
         }
@@ -835,7 +854,8 @@ void MainWindow::applyStyleSheet()
             font-weight: 600;
         }
 
-        QTableWidget#stepTable {
+        QTableWidget#stepTable,
+        QTableWidget#clipDetailTable {
             background-color: #FFFFFF;
             alternate-background-color: #F8FAFC;
             color: #1A2433;
@@ -847,18 +867,21 @@ void MainWindow::applyStyleSheet()
             selection-color: #0F2338;
         }
 
-        QTableWidget#stepTable::item {
+        QTableWidget#stepTable::item,
+        QTableWidget#clipDetailTable::item {
             color: #1A2433;
             padding: 4px;
         }
 
-        QTableWidget#stepTable::item:selected {
+        QTableWidget#stepTable::item:selected,
+        QTableWidget#clipDetailTable::item:selected {
             background-color: #D7ECEF;
             color: #0F2338;
             font-weight: 700;
         }
 
-        QTableWidget#stepTable QHeaderView::section {
+        QTableWidget#stepTable QHeaderView::section,
+        QTableWidget#clipDetailTable QHeaderView::section {
             background-color: #F1F5F9;
             color: #0F2338;
             border: none;

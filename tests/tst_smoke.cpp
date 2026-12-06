@@ -5,9 +5,11 @@
 #include "core/raster/EllipseAlgorithms.h"
 #include "core/raster/LineAlgorithms.h"
 #include "core/transform/TransformationAlgorithms.h"
+#include "core/clipping/ClippingAlgorithms.h"
 #include "ui/CanvasWidget.h"
 #include "ui/PlaybackBar.h"
 #include "ui/workspaces/CircleDrawingWorkspace.h"
+#include "ui/workspaces/ClippingWorkspace.h"
 #include "ui/workspaces/EllipseDrawingWorkspace.h"
 #include "ui/workspaces/LineDrawingWorkspace.h"
 #include "ui/workspaces/TransformWorkspace.h"
@@ -103,6 +105,14 @@ private slots:
     void transformMatricesAndPrimitives();
     void transformCompositionAndTrace();
     void transformWorkspaceIntegration();
+
+    // WP-7 Clipping & Viewing
+    void pointClippingCases();
+    void cohenSutherlandLineClipping();
+    void liangBarskyLineClippingAndParity();
+    void sutherlandHodgmanPolygonClipping();
+    void windowToViewportMapping();
+    void clippingWorkspaceIntegration();
 };
 
 void SmokeTest::windowLaunchesWithDashboard()
@@ -180,6 +190,11 @@ void SmokeTest::dashboardCardsNavigateToLabs()
     QTest::mouseClick(dashNav, Qt::LeftButton);
     QTest::mouseClick(clippingBtn, Qt::LeftButton);
     QCOMPARE(window.currentPage(), MainWindow::PageId::Clipping);
+
+    auto* learningNav = window.findChild<QPushButton*>(QStringLiteral("navBtnLearningAnalysis"));
+    QVERIFY(learningNav != nullptr);
+    QTest::mouseClick(learningNav, Qt::LeftButton);
+    QCOMPARE(window.currentPage(), MainWindow::PageId::LearningAnalysis);
 
     auto* stacked = window.findChild<QStackedWidget*>(QStringLiteral("mainStackedWidget"));
     QVERIFY(stacked != nullptr);
@@ -1434,6 +1449,536 @@ void SmokeTest::transformWorkspaceIntegration()
     vertexEditor->item(0, 1)->setText(QStringLiteral("2"));
     QVERIFY(!ws->hasValidTrace());
     QCOMPARE(coordTable->rowCount(), 0);
+}
+
+void SmokeTest::pointClippingCases()
+{
+    const Rect2d win{-5.0, -5.0, 5.0, 5.0};
+
+    // Inside
+    const PointClipTrace inside = ClippingAlgorithms::clipPoint({1.5, -2.0}, win);
+    QVERIFY(inside.isValid());
+    QVERIFY(inside.accepted);
+    QVERIFY(inside.xInside);
+    QVERIFY(inside.yInside);
+
+    // Strictly on boundary and corner (inclusive)
+    const PointClipTrace onEdge = ClippingAlgorithms::clipPoint({-5.0, 2.0}, win);
+    QVERIFY(onEdge.isValid());
+    QVERIFY(onEdge.accepted);
+    const PointClipTrace onCorner = ClippingAlgorithms::clipPoint({5.0, 5.0}, win);
+    QVERIFY(onCorner.isValid());
+    QVERIFY(onCorner.accepted);
+
+    // Outside Left, Right, Top, Bottom
+    QVERIFY(!ClippingAlgorithms::clipPoint({-5.1, 0.0}, win).accepted);
+    QVERIFY(!ClippingAlgorithms::clipPoint({5.1, 0.0}, win).accepted);
+    QVERIFY(!ClippingAlgorithms::clipPoint({0.0, 5.1}, win).accepted);
+    QVERIFY(!ClippingAlgorithms::clipPoint({0.0, -5.1}, win).accepted);
+
+    // Invalid window
+    const Rect2d badWin{5.0, -5.0, 5.0, 5.0};
+    const PointClipTrace badTrace = ClippingAlgorithms::clipPoint({0.0, 0.0}, badWin);
+    QVERIFY(!badTrace.isValid());
+    QVERIFY(!badTrace.accepted);
+}
+
+void SmokeTest::cohenSutherlandLineClipping()
+{
+    const Rect2d win{-5.0, -5.0, 5.0, 5.0};
+
+    // Outcode bits: Top=8, Bottom=4, Right=2, Left=1
+    // Exact boundaries and corners -> 0000 (inside)
+    QCOMPARE(ClippingAlgorithms::computeOutcode({0.0, 0.0}, win), std::uint8_t(0b0000));
+    QCOMPARE(ClippingAlgorithms::computeOutcode({-5.0, 0.0}, win), std::uint8_t(0b0000));
+    QCOMPARE(ClippingAlgorithms::computeOutcode({5.0, 0.0}, win), std::uint8_t(0b0000));
+    QCOMPARE(ClippingAlgorithms::computeOutcode({0.0, -5.0}, win), std::uint8_t(0b0000));
+    QCOMPARE(ClippingAlgorithms::computeOutcode({0.0, 5.0}, win), std::uint8_t(0b0000));
+    QCOMPARE(ClippingAlgorithms::computeOutcode({-5.0, -5.0}, win), std::uint8_t(0b0000));
+    QCOMPARE(ClippingAlgorithms::computeOutcode({5.0, -5.0}, win), std::uint8_t(0b0000));
+    QCOMPARE(ClippingAlgorithms::computeOutcode({5.0, 5.0}, win), std::uint8_t(0b0000));
+    QCOMPARE(ClippingAlgorithms::computeOutcode({-5.0, 5.0}, win), std::uint8_t(0b0000));
+
+    // Each individual outside bit and all four corners
+    QCOMPARE(ClippingAlgorithms::computeOutcode({-6.0, 0.0}, win), std::uint8_t(0b0001)); // Left
+    QCOMPARE(ClippingAlgorithms::computeOutcode({6.0, 0.0}, win), std::uint8_t(0b0010));  // Right
+    QCOMPARE(ClippingAlgorithms::computeOutcode({0.0, -6.0}, win), std::uint8_t(0b0100)); // Bottom
+    QCOMPARE(ClippingAlgorithms::computeOutcode({0.0, 6.0}, win), std::uint8_t(0b1000));  // Top
+    QCOMPARE(ClippingAlgorithms::computeOutcode({-6.0, 6.0}, win), std::uint8_t(0b1001)); // Top-Left
+    QCOMPARE(ClippingAlgorithms::computeOutcode({6.0, 6.0}, win), std::uint8_t(0b1010));  // Top-Right
+    QCOMPARE(ClippingAlgorithms::computeOutcode({-6.0, -6.0}, win), std::uint8_t(0b0101));// Bottom-Left
+    QCOMPARE(ClippingAlgorithms::computeOutcode({6.0, -6.0}, win), std::uint8_t(0b0110)); // Bottom-Right
+
+    // Trivial accept
+    const LineClipTrace acceptTrace = ClippingAlgorithms::clipLineCohenSutherland({-2.0, -1.0}, {3.0, 4.0}, win);
+    QVERIFY(acceptTrace.isValid());
+    QVERIFY(acceptTrace.accepted);
+    QCOMPARE(acceptTrace.stepCount(), 2);
+    QCOMPARE(acceptTrace.steps[0].decision, ClipDecision::Initial);
+    QCOMPARE(acceptTrace.steps[1].decision, ClipDecision::TrivialAccept);
+    QVERIFY(pointApproxEqual(*acceptTrace.clippedP1, {-2.0, -1.0}));
+    QVERIFY(pointApproxEqual(*acceptTrace.clippedP2, {3.0, 4.0}));
+
+    // Trivial reject (same side outside: Top-Left & Top)
+    const LineClipTrace rejectTrace = ClippingAlgorithms::clipLineCohenSutherland({-7.0, 6.0}, {4.0, 8.0}, win);
+    QVERIFY(rejectTrace.isValid());
+    QVERIFY(!rejectTrace.accepted);
+    QVERIFY(!rejectTrace.clippedP1.has_value());
+    QCOMPARE(rejectTrace.steps.back().decision, ClipDecision::TrivialReject);
+
+    // Representative segment (-8, -2) -> (7, 6) against [-5, -5] x [5, 5]
+    // Verifies step-by-step sequence: Init -> Left (-5,-0.4) -> Top (5.125,5) -> Right (5, 74/15) -> Accept
+    const LineClipTrace rep = ClippingAlgorithms::clipLineCohenSutherland({-8.0, -2.0}, {7.0, 6.0}, win);
+    QVERIFY(rep.isValid());
+    QVERIFY(rep.accepted);
+    QVERIFY(!rep.terminatedByGuard);
+    QCOMPARE(rep.stepCount(), 5);
+    QCOMPARE(rep.steps[0].decision, ClipDecision::Initial);
+    QCOMPARE(rep.steps[0].outcode1, std::uint8_t(0b0001));
+    QCOMPARE(rep.steps[0].outcode2, std::uint8_t(0b1010));
+
+    QCOMPARE(rep.steps[1].decision, ClipDecision::ClipEdge);
+    QCOMPARE(rep.steps[1].activeBoundary, ClipBoundary::Left);
+    QVERIFY(rep.steps[1].intersection.has_value());
+    QVERIFY(pointApproxEqual(*rep.steps[1].intersection, {-5.0, -0.4}));
+    QCOMPARE(rep.steps[1].outcode1, std::uint8_t(0b0000));
+    QCOMPARE(rep.steps[1].outcode2, std::uint8_t(0b1010));
+
+    QCOMPARE(rep.steps[2].decision, ClipDecision::ClipEdge);
+    QCOMPARE(rep.steps[2].activeBoundary, ClipBoundary::Top);
+    QVERIFY(rep.steps[2].intersection.has_value());
+    QVERIFY(pointApproxEqual(*rep.steps[2].intersection, {5.125, 5.0}));
+    QCOMPARE(rep.steps[2].outcode1, std::uint8_t(0b0000));
+    QCOMPARE(rep.steps[2].outcode2, std::uint8_t(0b0010));
+
+    QCOMPARE(rep.steps[3].decision, ClipDecision::ClipEdge);
+    QCOMPARE(rep.steps[3].activeBoundary, ClipBoundary::Right);
+    QVERIFY(rep.steps[3].intersection.has_value());
+    QVERIFY(pointApproxEqual(*rep.steps[3].intersection, {5.0, 74.0 / 15.0}));
+    QCOMPARE(rep.steps[3].outcode1, std::uint8_t(0b0000));
+    QCOMPARE(rep.steps[3].outcode2, std::uint8_t(0b0000));
+
+    QCOMPARE(rep.steps[4].decision, ClipDecision::TrivialAccept);
+    QVERIFY(pointApproxEqual(*rep.clippedP1, {-5.0, -0.4}));
+    QVERIFY(pointApproxEqual(*rep.clippedP2, {5.0, 74.0 / 15.0}));
+
+    // Vertical and horizontal segments crossing window
+    const LineClipTrace vert = ClippingAlgorithms::clipLineCohenSutherland({2.0, -8.0}, {2.0, 9.0}, win);
+    QVERIFY(vert.accepted);
+    QVERIFY(pointApproxEqual(*vert.clippedP1, {2.0, -5.0}));
+    QVERIFY(pointApproxEqual(*vert.clippedP2, {2.0, 5.0}));
+
+    const LineClipTrace horiz = ClippingAlgorithms::clipLineCohenSutherland({-9.0, -3.0}, {8.0, -3.0}, win);
+    QVERIFY(horiz.accepted);
+    QVERIFY(pointApproxEqual(*horiz.clippedP1, {-5.0, -3.0}));
+    QVERIFY(pointApproxEqual(*horiz.clippedP2, {5.0, -3.0}));
+
+    // Zero-length segments inside and outside
+    const LineClipTrace zeroIn = ClippingAlgorithms::clipLineCohenSutherland({1.0, 1.0}, {1.0, 1.0}, win);
+    QVERIFY(zeroIn.isValid());
+    QVERIFY(zeroIn.accepted);
+    QVERIFY(pointApproxEqual(*zeroIn.clippedP1, {1.0, 1.0}));
+    QVERIFY(pointApproxEqual(*zeroIn.clippedP2, {1.0, 1.0}));
+
+    const LineClipTrace zeroOut = ClippingAlgorithms::clipLineCohenSutherland({8.0, 8.0}, {8.0, 8.0}, win);
+    QVERIFY(zeroOut.isValid());
+    QVERIFY(!zeroOut.accepted);
+    QVERIFY(!zeroOut.clippedP1.has_value());
+
+    // Invalid window and non-finite endpoints
+    const LineClipTrace invalidWin = ClippingAlgorithms::clipLineCohenSutherland({0.0, 0.0}, {1.0, 1.0}, {5.0, 0.0, -5.0, 5.0});
+    QVERIFY(!invalidWin.isValid());
+    const double nanVal = std::numeric_limits<double>::quiet_NaN();
+    const double infVal = std::numeric_limits<double>::infinity();
+    QVERIFY(!ClippingAlgorithms::clipLineCohenSutherland({nanVal, 0.0}, {1.0, 1.0}, win).isValid());
+    QVERIFY(!ClippingAlgorithms::clipLineCohenSutherland({0.0, 0.0}, {infVal, 1.0}, win).isValid());
+}
+
+void SmokeTest::liangBarskyLineClippingAndParity()
+{
+    const Rect2d win{-5.0, -5.0, 5.0, 5.0};
+
+    // Vertical & horizontal parallel outside (p = 0, q < 0 -> no division by zero, reject)
+    const LineClipTrace vParallelOut = ClippingAlgorithms::clipLineLiangBarsky({6.0, -3.0}, {6.0, 4.0}, win);
+    QVERIFY(vParallelOut.isValid());
+    QVERIFY(!vParallelOut.accepted);
+    QCOMPARE(vParallelOut.steps.back().decision, ClipDecision::RejectConstraint);
+    QVERIFY(!vParallelOut.steps.back().r.has_value());
+
+    const LineClipTrace hParallelOut = ClippingAlgorithms::clipLineLiangBarsky({-3.0, 6.0}, {4.0, 6.0}, win);
+    QVERIFY(hParallelOut.isValid());
+    QVERIFY(!hParallelOut.accepted);
+    QCOMPARE(hParallelOut.steps.back().decision, ClipDecision::RejectConstraint);
+    QVERIFY(!hParallelOut.steps.back().r.has_value());
+
+    // Vertical & horizontal parallel inside window
+    const LineClipTrace vParallelIn = ClippingAlgorithms::clipLineLiangBarsky({-5.0, -8.0}, {-5.0, 8.0}, win);
+    QVERIFY(vParallelIn.isValid());
+    QVERIFY(vParallelIn.accepted);
+    QVERIFY(pointApproxEqual(*vParallelIn.clippedP1, {-5.0, -5.0}));
+    QVERIFY(pointApproxEqual(*vParallelIn.clippedP2, {-5.0, 5.0}));
+
+    const LineClipTrace hParallelIn = ClippingAlgorithms::clipLineLiangBarsky({-8.0, 5.0}, {8.0, 5.0}, win);
+    QVERIFY(hParallelIn.isValid());
+    QVERIFY(hParallelIn.accepted);
+    QVERIFY(pointApproxEqual(*hParallelIn.clippedP1, {-5.0, 5.0}));
+    QVERIFY(pointApproxEqual(*hParallelIn.clippedP2, {5.0, 5.0}));
+
+    // Zero-length segments inside and outside
+    const LineClipTrace lbZeroIn = ClippingAlgorithms::clipLineLiangBarsky({1.0, -2.0}, {1.0, -2.0}, win);
+    QVERIFY(lbZeroIn.isValid());
+    QVERIFY(lbZeroIn.accepted);
+    QVERIFY(pointApproxEqual(*lbZeroIn.clippedP1, {1.0, -2.0}));
+    QVERIFY(pointApproxEqual(*lbZeroIn.clippedP2, {1.0, -2.0}));
+
+    const LineClipTrace lbZeroOut = ClippingAlgorithms::clipLineLiangBarsky({-7.0, 2.0}, {-7.0, 2.0}, win);
+    QVERIFY(lbZeroOut.isValid());
+    QVERIFY(!lbZeroOut.accepted);
+
+    // Representative segment (-8, -2) -> (7, 6) on [-5, -5] x [5, 5]
+    const LineClipTrace repLb = ClippingAlgorithms::clipLineLiangBarsky({-8.0, -2.0}, {7.0, 6.0}, win);
+    QVERIFY(repLb.isValid());
+    QVERIFY(repLb.accepted);
+    QCOMPARE(repLb.stepCount(), 6);
+    // Step 1: Left -> p=-15, q=-3, r=0.2, UpdateEnter
+    QCOMPARE(repLb.steps[1].activeBoundary, ClipBoundary::Left);
+    QCOMPARE(repLb.steps[1].decision, ClipDecision::UpdateEnter);
+    QVERIFY(std::abs(repLb.steps[1].p - (-15.0)) < 1e-12);
+    QVERIFY(std::abs(repLb.steps[1].q - (-3.0)) < 1e-12);
+    QVERIFY(repLb.steps[1].r.has_value() && std::abs(*repLb.steps[1].r - 0.2) < 1e-12);
+    QVERIFY(std::abs(repLb.steps[1].tEnter - 0.2) < 1e-12);
+    // Step 2: Right -> p=15, q=13, r=13/15, UpdateLeave
+    QCOMPARE(repLb.steps[2].activeBoundary, ClipBoundary::Right);
+    QCOMPARE(repLb.steps[2].decision, ClipDecision::UpdateLeave);
+    QVERIFY(std::abs(repLb.steps[2].p - 15.0) < 1e-12);
+    QVERIFY(std::abs(repLb.steps[2].q - 13.0) < 1e-12);
+    QVERIFY(repLb.steps[2].r.has_value() && std::abs(*repLb.steps[2].r - (13.0 / 15.0)) < 1e-12);
+    QVERIFY(std::abs(repLb.steps[2].tLeave - (13.0 / 15.0)) < 1e-12);
+    // Step 3: Bottom -> p=-8, q=3, r=-0.375, KeepConstraint (does not increase tEnter=0.2)
+    QCOMPARE(repLb.steps[3].activeBoundary, ClipBoundary::Bottom);
+    QCOMPARE(repLb.steps[3].decision, ClipDecision::KeepConstraint);
+    QVERIFY(std::abs(repLb.steps[3].p - (-8.0)) < 1e-12);
+    QVERIFY(std::abs(repLb.steps[3].q - 3.0) < 1e-12);
+    QVERIFY(repLb.steps[3].r.has_value() && std::abs(*repLb.steps[3].r - (-0.375)) < 1e-12);
+    QVERIFY(std::abs(repLb.steps[3].tEnter - 0.2) < 1e-12);
+    // Step 4: Top -> p=8, q=7, r=0.875, KeepConstraint (does not decrease tLeave=13/15)
+    QCOMPARE(repLb.steps[4].activeBoundary, ClipBoundary::Top);
+    QCOMPARE(repLb.steps[4].decision, ClipDecision::KeepConstraint);
+    QVERIFY(std::abs(repLb.steps[4].p - 8.0) < 1e-12);
+    QVERIFY(std::abs(repLb.steps[4].q - 7.0) < 1e-12);
+    QVERIFY(repLb.steps[4].r.has_value() && std::abs(*repLb.steps[4].r - 0.875) < 1e-12);
+    QVERIFY(std::abs(repLb.steps[4].tLeave - (13.0 / 15.0)) < 1e-12);
+    QVERIFY(pointApproxEqual(*repLb.clippedP1, {-5.0, -0.4}));
+    QVERIFY(pointApproxEqual(*repLb.clippedP2, {5.0, 74.0 / 15.0}));
+
+    // Corner single-point grazing contact (tEnter == tLeave): (3,7) -> (7,3) touches (5,5)
+    const LineClipTrace cornerTouch = ClippingAlgorithms::clipLineLiangBarsky({3.0, 7.0}, {7.0, 3.0}, win);
+    QVERIFY(cornerTouch.isValid());
+    QVERIFY(cornerTouch.accepted);
+    QVERIFY(pointApproxEqual(*cornerTouch.clippedP1, {5.0, 5.0}));
+    QVERIFY(pointApproxEqual(*cornerTouch.clippedP2, {5.0, 5.0}));
+
+    // Outside diagonal passing corner without intersecting window
+    const LineClipTrace outsideDiag = ClippingAlgorithms::clipLineLiangBarsky({3.0, 8.0}, {8.0, 3.0}, win);
+    QVERIFY(outsideDiag.isValid());
+    QVERIFY(!outsideDiag.accepted);
+
+    // Non-finite rejection
+    const double nanVal = std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!ClippingAlgorithms::clipLineLiangBarsky({nanVal, 0.0}, {1.0, 1.0}, win).isValid());
+    QVERIFY(!ClippingAlgorithms::clipLineLiangBarsky({0.0, 0.0}, {1.0, nanVal}, win).isValid());
+
+    // Tiny but nonzero segments regression test (near-parallel classification bug fix)
+    const Rect2d unitTen{0.0, 0.0, 10.0, 10.0};
+    const double tiny = 2.5e-13;
+    const LineClipTrace csTinyH = ClippingAlgorithms::clipLineCohenSutherland({-tiny, 5.0}, {tiny, 5.0}, unitTen);
+    const LineClipTrace lbTinyH = ClippingAlgorithms::clipLineLiangBarsky({-tiny, 5.0}, {tiny, 5.0}, unitTen);
+    QVERIFY(csTinyH.isValid() && !csTinyH.terminatedByGuard && csTinyH.accepted);
+    QVERIFY(lbTinyH.isValid() && !lbTinyH.terminatedByGuard && lbTinyH.accepted);
+    QVERIFY(std::abs(csTinyH.clippedP1->x - 0.0) <= 1e-18 && std::abs(csTinyH.clippedP1->y - 5.0) <= 1e-18);
+    QVERIFY(std::abs(csTinyH.clippedP2->x - tiny) <= 1e-18 && std::abs(csTinyH.clippedP2->y - 5.0) <= 1e-18);
+    QVERIFY(std::abs(lbTinyH.clippedP1->x - 0.0) <= 1e-18 && std::abs(lbTinyH.clippedP1->y - 5.0) <= 1e-18);
+    QVERIFY(std::abs(lbTinyH.clippedP2->x - tiny) <= 1e-18 && std::abs(lbTinyH.clippedP2->y - 5.0) <= 1e-18);
+
+    const LineClipTrace csTinyV = ClippingAlgorithms::clipLineCohenSutherland({5.0, -tiny}, {5.0, tiny}, unitTen);
+    const LineClipTrace lbTinyV = ClippingAlgorithms::clipLineLiangBarsky({5.0, -tiny}, {5.0, tiny}, unitTen);
+    QVERIFY(csTinyV.isValid() && !csTinyV.terminatedByGuard && csTinyV.accepted);
+    QVERIFY(lbTinyV.isValid() && !lbTinyV.terminatedByGuard && lbTinyV.accepted);
+    QVERIFY(std::abs(csTinyV.clippedP1->x - 5.0) <= 1e-18 && std::abs(csTinyV.clippedP1->y - 0.0) <= 1e-18);
+    QVERIFY(std::abs(csTinyV.clippedP2->x - 5.0) <= 1e-18 && std::abs(csTinyV.clippedP2->y - tiny) <= 1e-18);
+    QVERIFY(std::abs(lbTinyV.clippedP1->x - 5.0) <= 1e-18 && std::abs(lbTinyV.clippedP1->y - 0.0) <= 1e-18);
+    QVERIFY(std::abs(lbTinyV.clippedP2->x - 5.0) <= 1e-18 && std::abs(lbTinyV.clippedP2->y - tiny) <= 1e-18);
+
+    // Parity against Cohen-Sutherland across mixed cases
+    struct Segment { Point2d p1; Point2d p2; };
+    const Segment segments[] = {
+        {{-8.0, -2.0}, {7.0, 6.0}},
+        {{-2.0, -1.0}, {3.0, 4.0}},
+        {{-10.0, 0.0}, {0.0, 10.0}},
+        {{-10.0, -10.0}, {10.0, 10.0}},
+        {{-7.0, 6.0}, {7.0, 8.0}},
+        {{2.0, -9.0}, {2.0, 9.0}},
+    };
+
+    for (const Segment& seg : segments) {
+        const LineClipTrace cs = ClippingAlgorithms::clipLineCohenSutherland(seg.p1, seg.p2, win);
+        const LineClipTrace lb = ClippingAlgorithms::clipLineLiangBarsky(seg.p1, seg.p2, win);
+        QVERIFY(cs.isValid());
+        QVERIFY(lb.isValid());
+        QCOMPARE(lb.accepted, cs.accepted);
+        if (cs.accepted) {
+            QVERIFY(cs.clippedP1.has_value() && cs.clippedP2.has_value());
+            QVERIFY(lb.clippedP1.has_value() && lb.clippedP2.has_value());
+            QVERIFY(pointApproxEqual(*lb.clippedP1, *cs.clippedP1, 1e-6));
+            QVERIFY(pointApproxEqual(*lb.clippedP2, *cs.clippedP2, 1e-6));
+        }
+    }
+}
+
+void SmokeTest::sutherlandHodgmanPolygonClipping()
+{
+    const Rect2d win{-5.0, -5.0, 5.0, 5.0};
+
+    // Completely inside (order & boundary sequence preserved)
+    const Polygon2d insideTri = {{-2.0, -1.0}, {3.0, -1.0}, {0.0, 4.0}};
+    const PolygonClipTrace tIn = ClippingAlgorithms::clipPolygonSutherlandHodgman(insideTri, win);
+    QVERIFY(tIn.isValid());
+    QCOMPARE(tIn.stepCount(), 5);
+    QCOMPARE(tIn.steps[1].boundary, ClipBoundary::Left);
+    QCOMPARE(tIn.steps[2].boundary, ClipBoundary::Right);
+    QCOMPARE(tIn.steps[3].boundary, ClipBoundary::Bottom);
+    QCOMPARE(tIn.steps[4].boundary, ClipBoundary::Top);
+    QCOMPARE(tIn.clippedPolygon.size(), insideTri.size());
+    for (std::size_t i = 0; i < insideTri.size(); ++i) {
+        QVERIFY(pointApproxEqual(tIn.clippedPolygon[i], insideTri[i]));
+    }
+
+    // Rect crossing Left & Right of [-2, -2] to [2, 2]: step-by-step & winding verification
+    const Rect2d rectWin{-2.0, -2.0, 2.0, 2.0};
+    const Polygon2d wideRect = {{-3.0, -1.0}, {3.0, -1.0}, {3.0, 1.0}, {-3.0, 1.0}};
+    const PolygonClipTrace tWide = ClippingAlgorithms::clipPolygonSutherlandHodgman(wideRect, rectWin);
+    QVERIFY(tWide.isValid());
+    QCOMPARE(tWide.stepCount(), 5);
+    QCOMPARE(tWide.steps[1].inputPolygon.size(), std::size_t(4));
+    QCOMPARE(tWide.steps[1].outputPolygon.size(), std::size_t(4));
+    QVERIFY(pointApproxEqual(tWide.steps[1].outputPolygon[0], {-2.0, -1.0}));
+    QVERIFY(pointApproxEqual(tWide.steps[1].outputPolygon[1], {3.0, -1.0}));
+    QVERIFY(pointApproxEqual(tWide.steps[1].outputPolygon[2], {3.0, 1.0}));
+    QVERIFY(pointApproxEqual(tWide.steps[1].outputPolygon[3], {-2.0, 1.0}));
+    QCOMPARE(tWide.clippedPolygon.size(), std::size_t(4));
+    QVERIFY(pointApproxEqual(tWide.clippedPolygon[0], {-2.0, -1.0}));
+    QVERIFY(pointApproxEqual(tWide.clippedPolygon[1], {2.0, -1.0}));
+    QVERIFY(pointApproxEqual(tWide.clippedPolygon[2], {2.0, 1.0}));
+    QVERIFY(pointApproxEqual(tWide.clippedPolygon[3], {-2.0, 1.0}));
+
+    // Consecutive duplicates & repeated closing vertex + edge emitted consistency
+    const Polygon2d noisyPoly = {
+        {-3.0, -1.0}, {-3.0, -1.0}, {3.0, -1.0}, {3.0, 1.0}, {-3.0, 1.0}, {-3.0, -1.0}
+    };
+    const PolygonClipTrace tNoisy = ClippingAlgorithms::clipPolygonSutherlandHodgman(noisyPoly, rectWin);
+    QVERIFY(tNoisy.isValid());
+    QCOMPARE(tNoisy.originalPolygon.size(), std::size_t(4));
+    QCOMPARE(tNoisy.clippedPolygon.size(), std::size_t(4));
+    for (int s = 1; s < tNoisy.stepCount(); ++s) {
+        const PolygonClipStep& step = tNoisy.steps[static_cast<std::size_t>(s)];
+        std::size_t sumEmitted = 0;
+        for (const PolygonClipEdgeStep& es : step.edgeSteps) {
+            sumEmitted += es.emittedVertices.size();
+        }
+        QCOMPARE(sumEmitted, step.outputPolygon.size());
+    }
+
+    // Exact boundary polygon (vertices directly on window bounds)
+    const Polygon2d boundaryQuad = {{-5.0, -5.0}, {5.0, -5.0}, {5.0, 5.0}, {-5.0, 5.0}};
+    const PolygonClipTrace tBoundary = ClippingAlgorithms::clipPolygonSutherlandHodgman(boundaryQuad, win);
+    QVERIFY(tBoundary.isValid());
+    QCOMPARE(tBoundary.clippedPolygon.size(), std::size_t(4));
+
+    // Completely outside -> empty clipped polygon
+    const Polygon2d outsideTri = {{7.0, 1.0}, {10.0, 1.0}, {8.0, 4.0}};
+    const PolygonClipTrace tOut = ClippingAlgorithms::clipPolygonSutherlandHodgman(outsideTri, win);
+    QVERIFY(tOut.isValid());
+    QVERIFY(tOut.clippedPolygon.empty());
+
+    // Degenerate grazing onto right boundary (< 3 unique remaining vertices) -> empty clippedPolygon
+    const Polygon2d grazingTri = {{5.0, -2.0}, {8.0, 0.0}, {5.0, 2.0}};
+    const PolygonClipTrace tGraze = ClippingAlgorithms::clipPolygonSutherlandHodgman(grazingTri, win);
+    QVERIFY(tGraze.isValid());
+    QVERIFY(tGraze.clippedPolygon.empty());
+
+    // Partial intersection: Left=-5 only
+    const Polygon2d leftClip = {{-7.0, 0.0}, {0.0, -2.0}, {0.0, 2.0}};
+    const PolygonClipTrace tLeft = ClippingAlgorithms::clipPolygonSutherlandHodgman(leftClip, win);
+    QVERIFY(tLeft.isValid());
+    QCOMPARE(tLeft.clippedPolygon.size(), std::size_t(4));
+    for (const Point2d& pt : tLeft.clippedPolygon) {
+        QVERIFY(win.contains({pt.x, pt.y}));
+    }
+
+    // Diamond crossing all 4 boundaries -> octagon (8 vertices) with no duplicates
+    const Polygon2d diamond = {{0.0, 7.0}, {7.0, 0.0}, {0.0, -7.0}, {-7.0, 0.0}};
+    const PolygonClipTrace tDiamond = ClippingAlgorithms::clipPolygonSutherlandHodgman(diamond, win);
+    QVERIFY(tDiamond.isValid());
+    QCOMPARE(tDiamond.clippedPolygon.size(), std::size_t(8));
+    for (std::size_t i = 0; i < tDiamond.clippedPolygon.size(); ++i) {
+        const Point2d& cur = tDiamond.clippedPolygon[i];
+        const Point2d& next = tDiamond.clippedPolygon[(i + 1) % tDiamond.clippedPolygon.size()];
+        QVERIFY(!pointApproxEqual(cur, next));
+        QVERIFY(cur.x >= win.xmin - 1e-6 && cur.x <= win.xmax + 1e-6);
+        QVERIFY(cur.y >= win.ymin - 1e-6 && cur.y <= win.ymax + 1e-6);
+    }
+
+    // Vertex touching corner exactly -> no duplicate corner emission
+    const Polygon2d cornerPoly = {{-5.0, 0.0}, {0.0, -5.0}, {5.0, 5.0}};
+    const PolygonClipTrace tCorner = ClippingAlgorithms::clipPolygonSutherlandHodgman(cornerPoly, win);
+    QVERIFY(tCorner.isValid());
+    QCOMPARE(tCorner.clippedPolygon.size(), std::size_t(3));
+
+    // Invalid window, < 3 unique vertices, and non-finite input
+    QVERIFY(!ClippingAlgorithms::clipPolygonSutherlandHodgman(insideTri, {5.0, -5.0, -5.0, 5.0}).isValid());
+    QVERIFY(!ClippingAlgorithms::clipPolygonSutherlandHodgman({{0.0, 0.0}, {1.0, 1.0}}, win).isValid());
+    const double nanVal = std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!ClippingAlgorithms::clipPolygonSutherlandHodgman({{0.0, 0.0}, {nanVal, 1.0}, {2.0, 0.0}}, win).isValid());
+}
+
+void SmokeTest::windowToViewportMapping()
+{
+    // Mapping [0, 0]..[10, 10] -> [100, 50]..[300, 150]
+    const Rect2d worldWin{0.0, 0.0, 10.0, 10.0};
+    const Rect2d viewVp{100.0, 50.0, 300.0, 150.0};
+    const Polygon2d asymQuad = {{0.0, 0.0}, {10.0, 0.0}, {10.0, 10.0}, {5.0, 5.0}};
+
+    const WindowViewportTrace mapTrace = ClippingAlgorithms::mapWindowToViewport(
+        worldWin, viewVp, asymQuad, Point2d{5.0, 5.0});
+    QVERIFY(mapTrace.isValid());
+    QVERIFY(std::abs(mapTrace.sx - 20.0) < 1e-9);
+    QVERIFY(std::abs(mapTrace.sy - 10.0) < 1e-9);
+    QVERIFY(std::abs(mapTrace.tx - 100.0) < 1e-9);
+    QVERIFY(std::abs(mapTrace.ty - 50.0) < 1e-9);
+
+    // Assert all 9 entries of homogeneous matrix M
+    QVERIFY(std::abs(mapTrace.matrix.at(0, 0) - 20.0) < 1e-9);
+    QVERIFY(std::abs(mapTrace.matrix.at(0, 1) - 0.0) < 1e-9);
+    QVERIFY(std::abs(mapTrace.matrix.at(0, 2) - 100.0) < 1e-9);
+    QVERIFY(std::abs(mapTrace.matrix.at(1, 0) - 0.0) < 1e-9);
+    QVERIFY(std::abs(mapTrace.matrix.at(1, 1) - 10.0) < 1e-9);
+    QVERIFY(std::abs(mapTrace.matrix.at(1, 2) - 50.0) < 1e-9);
+    QVERIFY(std::abs(mapTrace.matrix.at(2, 0) - 0.0) < 1e-9);
+    QVERIFY(std::abs(mapTrace.matrix.at(2, 1) - 0.0) < 1e-9);
+    QVERIFY(std::abs(mapTrace.matrix.at(2, 2) - 1.0) < 1e-9);
+
+    // Mapped polygon order and vertex count
+    QCOMPARE(mapTrace.viewportPolygon.size(), asymQuad.size());
+    QVERIFY(pointApproxEqual(mapTrace.viewportPolygon[0], {100.0, 50.0}));
+    QVERIFY(pointApproxEqual(mapTrace.viewportPolygon[1], {300.0, 50.0}));
+    QVERIFY(pointApproxEqual(mapTrace.viewportPolygon[2], {300.0, 150.0}));
+    QVERIFY(pointApproxEqual(mapTrace.viewportPolygon[3], {200.0, 100.0}));
+    QVERIFY(mapTrace.hasPoint);
+    QVERIFY(pointApproxEqual(mapTrace.viewportPoint, {200.0, 100.0}));
+
+    // Existing non-zero-origin centered window example [-5, -5]..[5, 5] -> [7, -3]..[19, 3]
+    const Rect2d win{-5.0, -5.0, 5.0, 5.0};
+    const Rect2d vp{7.0, -3.0, 19.0, 3.0};
+    const Polygon2d winPoly = {{-5.0, -5.0}, {5.0, 5.0}, {0.0, 0.0}};
+
+    const WindowViewportTrace trace = ClippingAlgorithms::mapWindowToViewport(
+        win, vp, winPoly, Point2d{0.0, 0.0});
+    QVERIFY(trace.isValid());
+    QVERIFY(std::abs(trace.sx - 1.2) < 1e-9);
+    QVERIFY(std::abs(trace.sy - 0.6) < 1e-9);
+    QVERIFY(std::abs(trace.tx - 13.0) < 1e-9);
+    QVERIFY(std::abs(trace.ty - 0.0) < 1e-9);
+
+    QCOMPARE(trace.viewportPolygon.size(), std::size_t(3));
+    QVERIFY(pointApproxEqual(trace.viewportPolygon[0], {vp.xmin, vp.ymin}));
+    QVERIFY(pointApproxEqual(trace.viewportPolygon[1], {vp.xmax, vp.ymax}));
+    QVERIFY(pointApproxEqual(trace.viewportPolygon[2], {13.0, 0.0}));
+    QVERIFY(trace.hasPoint);
+    QVERIFY(pointApproxEqual(trace.viewportPoint, {13.0, 0.0}));
+
+    // Reject invalid viewport, invalid world window, and non-finite inputs
+    const WindowViewportTrace badVp = ClippingAlgorithms::mapWindowToViewport(
+        win, {10.0, 0.0, 10.0, 5.0}, winPoly, std::nullopt);
+    QVERIFY(!badVp.isValid());
+    QVERIFY(!ClippingAlgorithms::mapWindowToViewport({5.0, 0.0, 5.0, 5.0}, vp, winPoly, std::nullopt).isValid());
+    const double nanVal = std::numeric_limits<double>::quiet_NaN();
+    QVERIFY(!ClippingAlgorithms::mapWindowToViewport(win, vp, winPoly, Point2d{nanVal, 0.0}).isValid());
+    QVERIFY(!ClippingAlgorithms::mapWindowToViewport({nanVal, 0.0, 1.0, 1.0}, vp, {}, std::nullopt).isValid());
+}
+
+void SmokeTest::clippingWorkspaceIntegration()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* navClip = window.findChild<QPushButton*>(QStringLiteral("navBtnClipping"));
+    QVERIFY(navClip != nullptr);
+    QTest::mouseClick(navClip, Qt::LeftButton);
+    QCOMPARE(window.currentPage(), MainWindow::PageId::Clipping);
+
+    auto* ws = window.findChild<ClippingWorkspace*>();
+    QVERIFY(ws != nullptr);
+
+    auto* modeCombo = ws->findChild<QComboBox*>(QStringLiteral("comboClipMode"));
+    auto* algoCombo = ws->findChild<QComboBox*>(QStringLiteral("comboLineClipAlgo"));
+    auto* runBtn = ws->findChild<QPushButton*>(QStringLiteral("btnRunClipping"));
+    auto* playback = ws->playbackBar();
+    auto* stepTable = ws->stepTable();
+    auto* detailTable = ws->detailTable();
+    QVERIFY(modeCombo && algoCombo && runBtn && playback && stepTable && detailTable);
+
+    // Default Line mode with Cohen-Sutherland
+    QVERIFY(ws->hasValidTrace());
+    QCOMPARE(ws->currentMode(), ClippingWorkspace::Mode::Line);
+    QCOMPARE(ws->currentLineAlgorithm(), ClipAlgorithm::CohenSutherland);
+    QVERIFY(ws->lineTrace().stepCount() >= 3);
+    QCOMPARE(playback->currentStep(), 0);
+    QCOMPARE(stepTable->rowCount(), ws->lineTrace().stepCount());
+
+    auto* btnNext = playback->findChild<QPushButton*>(QStringLiteral("btnNext"));
+    QVERIFY(btnNext != nullptr);
+    QTest::mouseClick(btnNext, Qt::LeftButton);
+    QCOMPARE(playback->currentStep(), 1);
+    QCOMPARE(stepTable->currentRow(), 1);
+
+    // Switch to Liang-Barsky
+    algoCombo->setCurrentIndex(1);
+    QVERIFY(ws->hasValidTrace());
+    QCOMPARE(ws->currentLineAlgorithm(), ClipAlgorithm::LiangBarsky);
+    QVERIFY(ws->lineTrace().stepCount() >= 2);
+
+    // Edit input -> invalidates trace cleanly
+    auto* spinX1 = ws->findChild<QDoubleSpinBox*>(QStringLiteral("spinClipX1"));
+    QVERIFY(spinX1 != nullptr);
+    spinX1->setValue(-7.0);
+    QVERIFY(!ws->hasValidTrace());
+    QCOMPARE(stepTable->rowCount(), 0);
+
+    // Run recalculates trace
+    QTest::mouseClick(runBtn, Qt::LeftButton);
+    QVERIFY(ws->hasValidTrace());
+
+    // Polygon Clipping mode
+    modeCombo->setCurrentIndex(static_cast<int>(ClippingWorkspace::Mode::Polygon));
+    QVERIFY(ws->hasValidTrace());
+    QCOMPARE(ws->polygonTrace().stepCount(), 5);
+    QCOMPARE(stepTable->rowCount(), 5);
+    QVERIFY(detailTable->isVisible());
+
+    // Window-to-Viewport mode
+    modeCombo->setCurrentIndex(static_cast<int>(ClippingWorkspace::Mode::WindowToViewport));
+    QVERIFY(ws->hasValidTrace());
+    QCOMPARE(playback->stepCount(), 2);
+    QTest::mouseClick(btnNext, Qt::LeftButton);
+    QCOMPARE(playback->currentStep(), 1);
+    QVERIFY(ws->canvas()->viewportWindow().has_value());
+
+    // Point Clipping mode
+    modeCombo->setCurrentIndex(static_cast<int>(ClippingWorkspace::Mode::Point));
+    QVERIFY(ws->hasValidTrace());
+    QCOMPARE(stepTable->rowCount(), 3);
+    QVERIFY(ws->pointTrace().accepted);
 }
 
 QTEST_MAIN(SmokeTest)
