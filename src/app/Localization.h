@@ -20,6 +20,7 @@ public:
 
     static QString normalizeLanguageCode(const QString& code);
     static QString ltrIsolate(const QString& text);
+    static QString ltrIsolateIfRtl(const QString& text);
 
     QString savedLanguage() const;
     QString currentLanguage() const;

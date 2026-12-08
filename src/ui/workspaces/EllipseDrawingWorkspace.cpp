@@ -1,5 +1,6 @@
 #include "ui/workspaces/EllipseDrawingWorkspace.h"
 
+#include "app/Localization.h"
 #include "core/raster/EllipseAlgorithms.h"
 #include "ui/CanvasWidget.h"
 #include "ui/PlaybackBar.h"
@@ -16,6 +17,7 @@
 #include <QLocale>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -633,47 +635,53 @@ void EllipseDrawingWorkspace::populateTable()
         }
 
         const QString regionText = regionDisplayName(step->region);
-        const QString localText = QStringLiteral("(%1, %2)")
-            .arg(step->localPoint.x)
-            .arg(step->localPoint.y);
+        const QString localText = Localization::ltrIsolateIfRtl(
+            QStringLiteral("(%1, %2)")
+                .arg(step->localPoint.x)
+                .arg(step->localPoint.y));
 
         QString calcText = QStringLiteral("-");
         if (m_trace.isDegenerate) {
-            calcText = QStringLiteral("(%1, %2)")
-                .arg(step->localPoint.x)
-                .arg(step->localPoint.y);
+            calcText = Localization::ltrIsolateIfRtl(
+                QStringLiteral("(%1, %2)")
+                    .arg(step->localPoint.x)
+                    .arg(step->localPoint.y));
         } else if (m_trace.algorithm == EllipseAlgorithm::DirectCartesian && step->calculatedY.has_value()) {
-            calcText = QStringLiteral("y = %1").arg(QString::number(*step->calculatedY, 'f', 3));
+            calcText = Localization::ltrIsolateIfRtl(
+                QStringLiteral("y = %1").arg(QString::number(*step->calculatedY, 'f', 3)));
         } else if (m_trace.algorithm == EllipseAlgorithm::Parametric &&
                    step->angleDegrees.has_value() &&
                    step->calculatedX.has_value() &&
                    step->calculatedY.has_value()) {
-            calcText = QStringLiteral("%1° (%2, %3)")
-                .arg(QString::number(*step->angleDegrees, 'f', 1))
-                .arg(QString::number(*step->calculatedX, 'f', 2))
-                .arg(QString::number(*step->calculatedY, 'f', 2));
+            calcText = Localization::ltrIsolateIfRtl(
+                QStringLiteral("%1° (%2, %3)")
+                    .arg(QString::number(*step->angleDegrees, 'f', 1))
+                    .arg(QString::number(*step->calculatedX, 'f', 2))
+                    .arg(QString::number(*step->calculatedY, 'f', 2)));
         } else if (m_trace.algorithm == EllipseAlgorithm::Polar &&
                    step->angleDegrees.has_value() &&
                    step->radialDistance.has_value() &&
                    step->calculatedX.has_value() &&
                    step->calculatedY.has_value()) {
-            calcText = QStringLiteral("%1° r=%2 (%3, %4)")
-                .arg(QString::number(*step->angleDegrees, 'f', 1))
-                .arg(QString::number(*step->radialDistance, 'f', 2))
-                .arg(QString::number(*step->calculatedX, 'f', 2))
-                .arg(QString::number(*step->calculatedY, 'f', 2));
+            calcText = Localization::ltrIsolateIfRtl(
+                QStringLiteral("%1° r=%2 (%3, %4)")
+                    .arg(QString::number(*step->angleDegrees, 'f', 1))
+                    .arg(QString::number(*step->radialDistance, 'f', 2))
+                    .arg(QString::number(*step->calculatedX, 'f', 2))
+                    .arg(QString::number(*step->calculatedY, 'f', 2)));
         } else if (m_trace.algorithm == EllipseAlgorithm::Midpoint &&
                    step->dx.has_value() &&
                    step->dy.has_value()) {
-            calcText = QStringLiteral("dx=%1, dy=%2").arg(*step->dx).arg(*step->dy);
+            calcText = Localization::ltrIsolateIfRtl(
+                QStringLiteral("dx=%1, dy=%2").arg(*step->dx).arg(*step->dy));
         }
 
         const QString pBeforeText = step->decisionBefore.has_value()
-            ? formatDecisionParameter(*step->decisionBefore)
+            ? Localization::ltrIsolateIfRtl(formatDecisionParameter(*step->decisionBefore))
             : QStringLiteral("-");
         const QString moveText = movementDisplayName(step->movement);
         const QString pAfterText = step->decisionAfter.has_value()
-            ? formatDecisionParameter(*step->decisionAfter)
+            ? Localization::ltrIsolateIfRtl(formatDecisionParameter(*step->decisionAfter))
             : QStringLiteral("-");
         const QString newCountText = QString::number(step->plottedPixels.size());
 
@@ -732,14 +740,15 @@ void EllipseDrawingWorkspace::applyStepToUi(int index)
                 .arg(current->localPoint.x)
                 .arg(current->localPoint.y));
     } else {
-        m_regionLocalValue->setText(
-            QStringLiteral("(%1, %2)").arg(current->localPoint.x).arg(current->localPoint.y));
+        m_regionLocalValue->setText(Localization::ltrIsolateIfRtl(
+            QStringLiteral("(%1, %2)").arg(current->localPoint.x).arg(current->localPoint.y)));
     }
 
     m_algorithmValue->setText(algorithmDisplayName(m_trace.algorithm));
 
     if (current->dx.has_value() && current->dy.has_value()) {
-        m_dxDyValue->setText(QStringLiteral("dx = %1, dy = %2").arg(*current->dx).arg(*current->dy));
+        m_dxDyValue->setText(Localization::ltrIsolateIfRtl(
+            QStringLiteral("dx = %1, dy = %2").arg(*current->dx).arg(*current->dy)));
     } else {
         m_dxDyValue->setText(QStringLiteral("-"));
     }
@@ -1074,6 +1083,7 @@ void EllipseDrawingWorkspace::retranslateUi()
 
     const int savedRow = m_stepTable->currentRow();
     const int savedCol = m_stepTable->currentColumn();
+    const int savedScroll = m_stepTable->verticalScrollBar() ? m_stepTable->verticalScrollBar()->value() : 0;
     m_stepTable->setHorizontalHeaderLabels({
         tr("Step"),
         tr("Region"),
@@ -1088,23 +1098,15 @@ void EllipseDrawingWorkspace::retranslateUi()
     if (m_traceValid) {
         updateParametersSummary();
         {
-            const QSignalBlocker tableBlocker(m_stepTable);
             const QSignalBlocker selBlocker(m_stepTable->selectionModel());
-            for (int row = 0; row < m_stepTable->rowCount(); ++row) {
-                const EllipseStep* step = m_trace.stepAt(row);
-                if (!step) {
-                    continue;
-                }
-                if (QTableWidgetItem* regionItem = m_stepTable->item(row, 1)) {
-                    regionItem->setText(regionDisplayName(step->region));
-                }
-                if (QTableWidgetItem* moveItem = m_stepTable->item(row, 5)) {
-                    moveItem->setText(movementDisplayName(step->movement));
-                }
-            }
+            populateTable();
             if (savedRow >= 0 && savedRow < m_stepTable->rowCount()) {
+                const QSignalBlocker tableBlocker(m_stepTable);
                 m_stepTable->setCurrentCell(savedRow, std::max(0, savedCol),
                                             QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            }
+            if (m_stepTable->verticalScrollBar()) {
+                m_stepTable->verticalScrollBar()->setValue(savedScroll);
             }
         }
         applyStepToUi(m_playbackBar->currentStep());

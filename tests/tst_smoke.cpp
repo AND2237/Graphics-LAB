@@ -18,6 +18,7 @@
 
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFile>
 #include <QLabel>
 #include <QListWidget>
 #include <QLocale>
@@ -26,6 +27,7 @@
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -133,6 +135,9 @@ private slots:
     void localizationStartupAndPersistence();
     void localizationRuntimeSwitchingAndRealTranslation();
     void localizationStatePreservationAndDirections();
+
+    // WP-8.6.3 Complete Persian catalog, bidi/LTR fixes, and RTL layout verification
+    void localizationTranslationCompletenessAndBidi();
 };
 
 void SmokeTest::windowLaunchesWithDashboard()
@@ -2903,8 +2908,21 @@ void SmokeTest::localizationStatePreservationAndDirections()
     }
 
     QCOMPARE(circleDTheta->locale().decimalPoint(), QChar('.'));
-    QVERIFY(learningPage->tabs()->cornerWidget(Qt::TopLeftCorner) != nullptr);
-    QVERIFY(learningPage->tabs()->cornerWidget(Qt::TopRightCorner) == nullptr);
+    QVERIFY(learningPage->tabs()->cornerWidget(Qt::TopRightCorner) != nullptr);
+    QVERIFY(learningPage->tabs()->cornerWidget(Qt::TopLeftCorner) == nullptr);
+
+    // Verify LearningPage physical return button placement in Persian RTL
+    window.navigateTo(MainWindow::PageId::LearningAnalysis);
+    QApplication::processEvents();
+    auto* backBtn = learningPage->findChild<QPushButton*>(QStringLiteral("secondaryActionButton"));
+    QTabBar* learnTabBar = learningPage->tabs()->tabBar();
+    QVERIFY(backBtn != nullptr && learnTabBar != nullptr);
+    QVERIFY(backBtn->isVisible());
+    const int rtlBackRight = backBtn->mapToGlobal(QPoint(backBtn->width(), 0)).x();
+    const int rtlTabsLeft = learnTabBar->mapToGlobal(QPoint(0, 0)).x();
+    QVERIFY(rtlBackRight <= rtlTabsLeft);
+    window.navigateTo(MainWindow::PageId::Transformations);
+    QApplication::processEvents();
 
     // Verify all workspace states survived English -> Persian
     QCOMPARE(lineWs->selectedAlgorithm(), LineAlgorithm::Bresenham);
@@ -2945,6 +2963,13 @@ void SmokeTest::localizationStatePreservationAndDirections()
 
     QVERIFY(!window.isRightToLeft());
     QVERIFY(learningPage->tabs()->cornerWidget(Qt::TopRightCorner) != nullptr);
+    window.navigateTo(MainWindow::PageId::LearningAnalysis);
+    QApplication::processEvents();
+    const int ltrBackLeft = backBtn->mapToGlobal(QPoint(0, 0)).x();
+    const int ltrTabsRight = learnTabBar->mapToGlobal(QPoint(learnTabBar->width(), 0)).x();
+    QVERIFY(ltrBackLeft >= ltrTabsRight);
+    window.navigateTo(MainWindow::PageId::Transformations);
+    QApplication::processEvents();
     QCOMPARE(window.currentPage(), MainWindow::PageId::Transformations);
     QCOMPARE(lineWs->currentStep(), 3);
     QCOMPARE(circleWs->currentStep(), 4);
@@ -2970,6 +2995,146 @@ void SmokeTest::localizationStatePreservationAndDirections()
     // Restore English for any subsequent tests
     langCombo->setCurrentIndex(langCombo->findData(QStringLiteral("en")));
     QApplication::processEvents();
+}
+
+void SmokeTest::localizationTranslationCompletenessAndBidi()
+{
+    QVERIFY(QFile::exists(Localization::kDefaultResourcePath));
+
+    // 1. Verify ltrIsolate spans and zero nested markers
+    const QString negIso = Localization::ltrIsolate(QStringLiteral("-5"));
+    QVERIFY(negIso.startsWith(QChar(0x2066)));
+    QVERIFY(negIso.endsWith(QChar(0x2069)));
+    QCOMPARE(negIso.mid(1, negIso.size() - 2), QStringLiteral("-5"));
+
+    const QString coordIso = Localization::ltrIsolate(QStringLiteral("(-3, 4)"));
+    QCOMPARE(coordIso, QString(QChar(0x2066)) + QStringLiteral("(-3, 4)") + QString(QChar(0x2069)));
+
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString iniPath = tempDir.filePath(QStringLiteral("wp863_bidi.ini"));
+
+    Localization loc(iniPath);
+    QVERIFY(loc.initializeFromSettings());
+    MainWindow window(&loc);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* langCombo = window.findChild<QComboBox*>(QStringLiteral("comboLanguage"));
+    auto* lineWs = window.findChild<LineDrawingWorkspace*>(QStringLiteral("lineDrawingWorkspace"));
+    auto* circleWs = window.findChild<CircleDrawingWorkspace*>(QStringLiteral("circleDrawingWorkspace"));
+    auto* ellipseWs = window.findChild<EllipseDrawingWorkspace*>(QStringLiteral("ellipseDrawingWorkspace"));
+    auto* transformWs = window.findChild<TransformWorkspace*>(QStringLiteral("transformWorkspace"));
+    auto* clippingWs = window.findChild<ClippingWorkspace*>(QStringLiteral("clippingWorkspace"));
+    auto* learningPage = window.findChild<LearningPage*>(QStringLiteral("learningPage"));
+    QVERIFY(langCombo && lineWs && circleWs && ellipseWs && transformWs && clippingWs && learningPage);
+
+    // Prepare traces with negative values across workspaces in English first
+    auto* lineAlgo = lineWs->findChild<QComboBox*>(QStringLiteral("comboAlgorithm"));
+    auto* lineX0 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinX0"));
+    auto* lineY0 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinY0"));
+    auto* lineX1 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinX1"));
+    auto* lineY1 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinY1"));
+    QVERIFY(lineAlgo && lineX0 && lineY0 && lineX1 && lineY1);
+    lineAlgo->setCurrentIndex(1); // Bresenham
+    lineX0->setValue(-3);
+    lineY0->setValue(4);
+    lineX1->setValue(2);
+    lineY1->setValue(-1);
+    lineWs->runAlgorithm();
+
+    auto* transExample = transformWs->findChild<QComboBox*>(QStringLiteral("comboTransformExample"));
+    QVERIFY(transExample != nullptr);
+    transExample->setCurrentIndex(7); // Composite (3 ops, includes (3, -1))
+    transformWs->runSequence();
+    QCOMPARE(transformWs->operationListWidget()->item(0)->text(), QStringLiteral("1. Scale (1.50, 2)"));
+
+    clippingWs->setMode(static_cast<int>(ClippingWorkspace::Mode::Line));
+    clippingWs->runClipping();
+
+    // Switch to Persian via UI
+    langCombo->setCurrentIndex(langCombo->findData(QStringLiteral("fa_IR")));
+    QApplication::processEvents();
+    QVERIFY(window.isRightToLeft());
+
+    // 2. Verify cross-context Persian catalog completeness
+    QVERIFY(window.windowTitle() != QStringLiteral("GRAPHICS LAB — Interactive Computer Graphics Laboratory"));
+    auto* dashOpenRaster = window.findChild<QPushButton*>(QStringLiteral("cardBtnRasterization"));
+    QVERIFY(dashOpenRaster != nullptr);
+    QCOMPARE(dashOpenRaster->text(), QStringLiteral("ورود به شطرنجی‌سازی"));
+    QCOMPARE(QCoreApplication::translate("CanvasWidget", "Window"), QStringLiteral("پنجره"));
+    QCOMPARE(QCoreApplication::translate("CanvasWidget", "Viewport"), QStringLiteral("نمای دید"));
+    auto* runCircleBtn = circleWs->findChild<QPushButton*>(QStringLiteral("btnRunCircleAlgorithm"));
+    auto* runTransformBtn = transformWs->findChild<QPushButton*>(QStringLiteral("btnRunTransform"));
+    auto* runClipBtn = clippingWs->findChild<QPushButton*>(QStringLiteral("btnRunClipping"));
+    auto* restartBtn = lineWs->playbackBar()->findChild<QPushButton*>(QStringLiteral("btnRestart"));
+    auto* ellCol1 = ellipseWs->stepTable()->horizontalHeaderItem(1);
+    QVERIFY(runCircleBtn && runTransformBtn && runClipBtn && restartBtn && ellCol1);
+
+    QCOMPARE(lineAlgo->itemText(1), QStringLiteral("برزنهام"));
+    QCOMPARE(runCircleBtn->text(), QStringLiteral("اجرای الگوریتم"));
+    QCOMPARE(ellCol1->text(), QStringLiteral("ناحیه"));
+    QCOMPARE(runTransformBtn->text(), QStringLiteral("اجرای توالی"));
+    QCOMPARE(runClipBtn->text(), QStringLiteral("اجرای برش"));
+    QCOMPARE(restartBtn->text(), QStringLiteral("شروع مجدد"));
+    auto* aboutAppStd = learningPage->findChild<QLabel*>(QStringLiteral("lblAboutCpp"));
+    QVERIFY(aboutAppStd != nullptr);
+    QCOMPARE(aboutAppStd->text(), QStringLiteral("C++17"));
+
+    // 3. Verify bidi isolation and zero nested markers in tables & operation labels
+    auto hasBalancedSingleDepthBidi = [](const QString& text) {
+        int depth = 0;
+        for (QChar ch : text) {
+            if (ch == QChar(0x2066)) {
+                ++depth;
+                if (depth > 1) {
+                    return false;
+                }
+            } else if (ch == QChar(0x2069)) {
+                --depth;
+                if (depth < 0) {
+                    return false;
+                }
+            }
+        }
+        return depth == 0 && text.contains(QChar(0x2066));
+    };
+
+    auto* linePixItem = lineWs->stepTable()->item(0, 1);
+    QVERIFY(linePixItem != nullptr);
+    const QString linePixCell = linePixItem->text();
+    QVERIFY(hasBalancedSingleDepthBidi(linePixCell));
+    QVERIFY(linePixCell.contains(QStringLiteral("(-3, 4)")));
+
+    auto* opItem2 = transformWs->operationListWidget()->item(2);
+    QVERIFY(opItem2 != nullptr);
+    const QString opText = opItem2->text();
+    QVERIFY(hasBalancedSingleDepthBidi(opText));
+    QVERIFY(opText.contains(QStringLiteral("3.")));
+    QVERIFY(opText.contains(QStringLiteral("انتقال")));
+    QVERIFY(opText.contains(QStringLiteral("(3, -1)")));
+
+    auto* clipSegItem = clippingWs->stepTable()->item(0, 5);
+    QVERIFY(clipSegItem != nullptr);
+    const QString clipSegCell = clipSegItem->text();
+    QVERIFY(hasBalancedSingleDepthBidi(clipSegCell));
+    QVERIFY(clipSegCell.contains(QStringLiteral("->")));
+
+    // Editable vertex tables remain LTR with C locale
+    auto* transVertexTable = transformWs->findChild<QTableWidget*>(QStringLiteral("vertexEditorTable"));
+    auto* clipVertexTable = clippingWs->findChild<QTableWidget*>(QStringLiteral("vertexEditorTable"));
+    QVERIFY(transVertexTable && clipVertexTable);
+    QCOMPARE(transVertexTable->layoutDirection(), Qt::LeftToRight);
+    QCOMPARE(clipVertexTable->layoutDirection(), Qt::LeftToRight);
+    QCOMPARE(transVertexTable->locale().decimalPoint(), QChar('.'));
+
+    // 4. Switch back to English and verify plain un-isolated English strings return
+    langCombo->setCurrentIndex(langCombo->findData(QStringLiteral("en")));
+    QApplication::processEvents();
+    QVERIFY(!window.isRightToLeft());
+    QCOMPARE(transformWs->operationListWidget()->item(0)->text(), QStringLiteral("1. Scale (1.50, 2)"));
+    QCOMPARE(lineWs->stepTable()->item(0, 1)->text(), QStringLiteral("(-3, 4)"));
+    QVERIFY(!lineWs->stepTable()->item(0, 1)->text().contains(QChar(0x2066)));
 }
 
 QTEST_MAIN(SmokeTest)

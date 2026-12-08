@@ -1,5 +1,6 @@
 #include "ui/workspaces/ClippingWorkspace.h"
 
+#include "app/Localization.h"
 #include "core/clipping/ClippingAlgorithms.h"
 #include "ui/CanvasWidget.h"
 #include "ui/PlaybackBar.h"
@@ -77,7 +78,7 @@ QDoubleSpinBox* createCoordSpin(double minVal,
     spin->setDecimals(2);
     spin->setSingleStep(stepVal);
     spin->setValue(defaultVal);
-    spin->setMinimumWidth(60);
+    spin->setMinimumWidth(72);
     return spin;
 }
 
@@ -163,7 +164,7 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     leftScroll->setObjectName(QStringLiteral("clipLeftScroll"));
     leftScroll->setWidgetResizable(true);
     leftScroll->setFrameShape(QFrame::NoFrame);
-    leftScroll->setFixedWidth(252);
+    leftScroll->setFixedWidth(274);
 
     auto* leftContainer = new QWidget(leftScroll);
     leftContainer->setObjectName(QStringLiteral("clipLeftContainer"));
@@ -394,6 +395,7 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     m_polyVertexTable = new QTableWidget(polyPage);
     m_polyVertexTable->setObjectName(QStringLiteral("vertexEditorTable"));
     m_polyVertexTable->setLocale(QLocale::c());
+    m_polyVertexTable->setLayoutDirection(Qt::LeftToRight);
     m_polyVertexTable->setColumnCount(3);
     m_polyVertexTable->setHorizontalHeaderLabels({tr("Vertex"), tr("X"), tr("Y")});
     m_polyVertexTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -1795,24 +1797,24 @@ void ClippingWorkspace::populatePointStepTable()
     m_stepTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
 
     m_stepTable->setRowCount(3);
-    m_stepTable->setItem(0, 0, new QTableWidgetItem(tr("X")));
-    m_stepTable->setItem(0, 1, new QTableWidgetItem(
+    m_stepTable->setItem(0, 0, new QTableWidgetItem(Localization::ltrIsolateIfRtl(tr("X"))));
+    m_stepTable->setItem(0, 1, new QTableWidgetItem(Localization::ltrIsolateIfRtl(
         QStringLiteral("%1 <= %2 <= %3")
             .arg(formatNum(m_pointTrace.window.xmin),
                  formatNum(m_pointTrace.point.x),
-                 formatNum(m_pointTrace.window.xmax))));
+                 formatNum(m_pointTrace.window.xmax)))));
     m_stepTable->setItem(0, 2, new QTableWidgetItem(m_pointTrace.xInside ? tr("Inside") : tr("Outside")));
 
-    m_stepTable->setItem(1, 0, new QTableWidgetItem(tr("Y")));
-    m_stepTable->setItem(1, 1, new QTableWidgetItem(
+    m_stepTable->setItem(1, 0, new QTableWidgetItem(Localization::ltrIsolateIfRtl(tr("Y"))));
+    m_stepTable->setItem(1, 1, new QTableWidgetItem(Localization::ltrIsolateIfRtl(
         QStringLiteral("%1 <= %2 <= %3")
             .arg(formatNum(m_pointTrace.window.ymin),
                  formatNum(m_pointTrace.point.y),
-                 formatNum(m_pointTrace.window.ymax))));
+                 formatNum(m_pointTrace.window.ymax)))));
     m_stepTable->setItem(1, 2, new QTableWidgetItem(m_pointTrace.yInside ? tr("Inside") : tr("Outside")));
 
     m_stepTable->setItem(2, 0, new QTableWidgetItem(tr("Final")));
-    m_stepTable->setItem(2, 1, new QTableWidgetItem(tr("X ∧ Y")));
+    m_stepTable->setItem(2, 1, new QTableWidgetItem(Localization::ltrIsolateIfRtl(tr("X ∧ Y"))));
     m_stepTable->setItem(2, 2, new QTableWidgetItem(m_pointTrace.accepted ? tr("Accept") : tr("Reject")));
 }
 
@@ -1840,13 +1842,14 @@ void ClippingWorkspace::populateLineStepTable()
             m_stepTable->setItem(r, 0, new QTableWidgetItem(QString::number(s.stepIndex + 1)));
             m_stepTable->setItem(r, 1, new QTableWidgetItem(formatBoundaryName(s.activeBoundary)));
             m_stepTable->setItem(r, 2, new QTableWidgetItem(formatDecisionName(s.decision)));
-            m_stepTable->setItem(r, 3, new QTableWidgetItem(formatOutcode(s.outcode1)));
-            m_stepTable->setItem(r, 4, new QTableWidgetItem(formatOutcode(s.outcode2)));
+            m_stepTable->setItem(r, 3, new QTableWidgetItem(Localization::ltrIsolateIfRtl(formatOutcode(s.outcode1))));
+            m_stepTable->setItem(r, 4, new QTableWidgetItem(Localization::ltrIsolateIfRtl(formatOutcode(s.outcode2))));
             m_stepTable->setItem(r, 5, new QTableWidgetItem(
                 s.visible
-                    ? QStringLiteral("(%1,%2)->(%3,%4)")
-                          .arg(formatNum(s.p1.x), formatNum(s.p1.y),
-                               formatNum(s.p2.x), formatNum(s.p2.y))
+                    ? Localization::ltrIsolateIfRtl(
+                          QStringLiteral("(%1,%2)->(%3,%4)")
+                              .arg(formatNum(s.p1.x), formatNum(s.p1.y),
+                                   formatNum(s.p2.x), formatNum(s.p2.y)))
                     : tr("Rejected")));
         }
     } else {
@@ -1867,14 +1870,18 @@ void ClippingWorkspace::populateLineStepTable()
             m_stepTable->setItem(r, 0, new QTableWidgetItem(QString::number(s.stepIndex + 1)));
             m_stepTable->setItem(r, 1, new QTableWidgetItem(formatBoundaryName(s.activeBoundary)));
             m_stepTable->setItem(r, 2, new QTableWidgetItem(
-                s.activeBoundary == ClipBoundary::None ? QStringLiteral("-") : formatNum(s.p)));
+                s.activeBoundary == ClipBoundary::None
+                    ? QStringLiteral("-")
+                    : Localization::ltrIsolateIfRtl(formatNum(s.p))));
             m_stepTable->setItem(r, 3, new QTableWidgetItem(
-                s.activeBoundary == ClipBoundary::None ? QStringLiteral("-") : formatNum(s.q)));
+                s.activeBoundary == ClipBoundary::None
+                    ? QStringLiteral("-")
+                    : Localization::ltrIsolateIfRtl(formatNum(s.q))));
             m_stepTable->setItem(r, 4, new QTableWidgetItem(
-                s.r.has_value() ? formatNum(*s.r) : QStringLiteral("-")));
-            m_stepTable->setItem(r, 5, new QTableWidgetItem(
+                s.r.has_value() ? Localization::ltrIsolateIfRtl(formatNum(*s.r)) : QStringLiteral("-")));
+            m_stepTable->setItem(r, 5, new QTableWidgetItem(Localization::ltrIsolateIfRtl(
                 QStringLiteral("[%1, %2]")
-                    .arg(formatNum(s.tEnter), formatNum(s.tLeave))));
+                    .arg(formatNum(s.tEnter), formatNum(s.tLeave)))));
         }
     }
 }
@@ -1915,10 +1922,10 @@ void ClippingWorkspace::populatePolygonEdgeDetailTable(const PolygonClipStep& st
     m_detailTable->setRowCount(static_cast<int>(step.edgeSteps.size()));
     for (int r = 0; r < static_cast<int>(step.edgeSteps.size()); ++r) {
         const PolygonClipEdgeStep& e = step.edgeSteps[static_cast<std::size_t>(r)];
-        m_detailTable->setItem(r, 0, new QTableWidgetItem(
+        m_detailTable->setItem(r, 0, new QTableWidgetItem(Localization::ltrIsolateIfRtl(
             QStringLiteral("(%1,%2)->(%3,%4)")
                 .arg(formatNum(e.edgeStart.x), formatNum(e.edgeStart.y),
-                     formatNum(e.edgeEnd.x), formatNum(e.edgeEnd.y))));
+                     formatNum(e.edgeEnd.x), formatNum(e.edgeEnd.y)))));
         m_detailTable->setItem(r, 1, new QTableWidgetItem(formatPolygonCaseName(e.clipCase)));
 
         QStringList emittedStrs;
@@ -1926,7 +1933,9 @@ void ClippingWorkspace::populatePolygonEdgeDetailTable(const PolygonClipStep& st
             emittedStrs << QStringLiteral("(%1, %2)").arg(formatNum(ep.x), formatNum(ep.y));
         }
         m_detailTable->setItem(r, 2, new QTableWidgetItem(
-            emittedStrs.isEmpty() ? tr("None") : emittedStrs.join(QStringLiteral(", "))));
+            emittedStrs.isEmpty()
+                ? tr("None")
+                : Localization::ltrIsolateIfRtl(emittedStrs.join(QStringLiteral(", ")))));
     }
 }
 
@@ -1945,17 +1954,17 @@ void ClippingWorkspace::populateWindowViewportTables()
         m_stepTable->setRowCount(2);
         m_stepTable->setItem(0, 0, new QTableWidgetItem(QStringLiteral("1")));
         m_stepTable->setItem(0, 1, new QTableWidgetItem(tr("Window")));
-        m_stepTable->setItem(0, 2, new QTableWidgetItem(
+        m_stepTable->setItem(0, 2, new QTableWidgetItem(Localization::ltrIsolateIfRtl(
             QStringLiteral("[%1,%2]x[%3,%4]")
                 .arg(formatNum(m_wvTrace.window.xmin), formatNum(m_wvTrace.window.xmax),
-                     formatNum(m_wvTrace.window.ymin), formatNum(m_wvTrace.window.ymax))));
+                     formatNum(m_wvTrace.window.ymin), formatNum(m_wvTrace.window.ymax)))));
 
         m_stepTable->setItem(1, 0, new QTableWidgetItem(QStringLiteral("2")));
         m_stepTable->setItem(1, 1, new QTableWidgetItem(tr("Viewport")));
-        m_stepTable->setItem(1, 2, new QTableWidgetItem(
+        m_stepTable->setItem(1, 2, new QTableWidgetItem(Localization::ltrIsolateIfRtl(
             QStringLiteral("sx=%1, sy=%2, tx=%3, ty=%4")
                 .arg(formatNum(m_wvTrace.sx), formatNum(m_wvTrace.sy),
-                     formatNum(m_wvTrace.tx), formatNum(m_wvTrace.ty))));
+                     formatNum(m_wvTrace.tx), formatNum(m_wvTrace.ty)))));
     }
 
     m_detailHeadingLabel->setText(tr("Mapped Coordinates (W -> VP)"));
@@ -1974,22 +1983,22 @@ void ClippingWorkspace::populateWindowViewportTables()
     for (int i = 0; i < polyRows; ++i) {
         const Point2d& wp = m_wvTrace.windowPolygon[static_cast<std::size_t>(i)];
         const Point2d& vp = m_wvTrace.viewportPolygon[static_cast<std::size_t>(i)];
-        m_detailTable->setItem(i, 0, new QTableWidgetItem(QStringLiteral("V%1").arg(i)));
-        m_detailTable->setItem(i, 1, new QTableWidgetItem(
-            QStringLiteral("(%1, %2)").arg(formatNum(wp.x), formatNum(wp.y))));
-        m_detailTable->setItem(i, 2, new QTableWidgetItem(
-            QStringLiteral("(%1, %2)").arg(formatNum(vp.x), formatNum(vp.y))));
+        m_detailTable->setItem(i, 0, new QTableWidgetItem(Localization::ltrIsolateIfRtl(QStringLiteral("V%1").arg(i))));
+        m_detailTable->setItem(i, 1, new QTableWidgetItem(Localization::ltrIsolateIfRtl(
+            QStringLiteral("(%1, %2)").arg(formatNum(wp.x), formatNum(wp.y)))));
+        m_detailTable->setItem(i, 2, new QTableWidgetItem(Localization::ltrIsolateIfRtl(
+            QStringLiteral("(%1, %2)").arg(formatNum(vp.x), formatNum(vp.y)))));
     }
 
     if (m_wvTrace.hasPoint) {
         const int r = polyRows;
-        m_detailTable->setItem(r, 0, new QTableWidgetItem(QStringLiteral("P")));
-        m_detailTable->setItem(r, 1, new QTableWidgetItem(
+        m_detailTable->setItem(r, 0, new QTableWidgetItem(Localization::ltrIsolateIfRtl(QStringLiteral("P"))));
+        m_detailTable->setItem(r, 1, new QTableWidgetItem(Localization::ltrIsolateIfRtl(
             QStringLiteral("(%1, %2)").arg(formatNum(m_wvTrace.windowPoint.x),
-                                           formatNum(m_wvTrace.windowPoint.y))));
-        m_detailTable->setItem(r, 2, new QTableWidgetItem(
+                                           formatNum(m_wvTrace.windowPoint.y)))));
+        m_detailTable->setItem(r, 2, new QTableWidgetItem(Localization::ltrIsolateIfRtl(
             QStringLiteral("(%1, %2)").arg(formatNum(m_wvTrace.viewportPoint.x),
-                                           formatNum(m_wvTrace.viewportPoint.y))));
+                                           formatNum(m_wvTrace.viewportPoint.y)))));
     }
 }
 
@@ -2151,7 +2160,7 @@ void ClippingWorkspace::updateResponsiveLayout()
         return;
     }
 
-    const int availRightWidth = width() - 252 - 34;
+    const int availRightWidth = width() - 274 - 34;
     if (availRightWidth <= 0) {
         return;
     }

@@ -1,5 +1,6 @@
 #include "ui/workspaces/CircleDrawingWorkspace.h"
 
+#include "app/Localization.h"
 #include "core/raster/CircleAlgorithms.h"
 #include "ui/CanvasWidget.h"
 #include "ui/PlaybackBar.h"
@@ -16,6 +17,7 @@
 #include <QLocale>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -594,26 +596,29 @@ void CircleDrawingWorkspace::populateTable()
             continue;
         }
 
-        const QString localText = QStringLiteral("(%1, %2)")
-            .arg(step->localPoint.x)
-            .arg(step->localPoint.y);
+        const QString localText = Localization::ltrIsolateIfRtl(
+            QStringLiteral("(%1, %2)")
+                .arg(step->localPoint.x)
+                .arg(step->localPoint.y));
 
         QString calcText = QStringLiteral("-");
         if (m_trace.algorithm == CircleAlgorithm::DirectCartesian && step->calculatedY.has_value()) {
-            calcText = QStringLiteral("y = %1").arg(QString::number(*step->calculatedY, 'f', 3));
+            calcText = Localization::ltrIsolateIfRtl(
+                QStringLiteral("y = %1").arg(QString::number(*step->calculatedY, 'f', 3)));
         } else if (step->angleDegrees.has_value() && step->calculatedX.has_value() && step->calculatedY.has_value()) {
-            calcText = QStringLiteral("%1° (%2, %3)")
-                .arg(QString::number(*step->angleDegrees, 'f', 1))
-                .arg(QString::number(*step->calculatedX, 'f', 2))
-                .arg(QString::number(*step->calculatedY, 'f', 2));
+            calcText = Localization::ltrIsolateIfRtl(
+                QStringLiteral("%1° (%2, %3)")
+                    .arg(QString::number(*step->angleDegrees, 'f', 1))
+                    .arg(QString::number(*step->calculatedX, 'f', 2))
+                    .arg(QString::number(*step->calculatedY, 'f', 2)));
         }
 
         const QString pBeforeText = step->decisionBefore.has_value()
-            ? QString::number(*step->decisionBefore)
+            ? Localization::ltrIsolateIfRtl(QString::number(*step->decisionBefore))
             : QStringLiteral("-");
         const QString moveText = movementDisplayName(step->movement);
         const QString pAfterText = step->decisionAfter.has_value()
-            ? QString::number(*step->decisionAfter)
+            ? Localization::ltrIsolateIfRtl(QString::number(*step->decisionAfter))
             : QStringLiteral("-");
         const QString newCountText = QString::number(step->plottedPixels.size());
 
@@ -664,8 +669,8 @@ void CircleDrawingWorkspace::applyStepToUi(int index)
     }
 
     m_stepValue->setText(tr("Step %1 / %2").arg(index + 1).arg(m_trace.stepCount()));
-    m_localPointValue->setText(
-        QStringLiteral("(%1, %2)").arg(current->localPoint.x).arg(current->localPoint.y));
+    m_localPointValue->setText(Localization::ltrIsolateIfRtl(
+        QStringLiteral("(%1, %2)").arg(current->localPoint.x).arg(current->localPoint.y)));
     m_algorithmValue->setText(algorithmDisplayName(m_trace.algorithm));
 
     if (current->decisionBefore.has_value() && current->decisionAfter.has_value()) {
@@ -939,6 +944,7 @@ void CircleDrawingWorkspace::retranslateUi()
 
     const int savedRow = m_stepTable->currentRow();
     const int savedCol = m_stepTable->currentColumn();
+    const int savedScroll = m_stepTable->verticalScrollBar() ? m_stepTable->verticalScrollBar()->value() : 0;
     m_stepTable->setHorizontalHeaderLabels({
         tr("Step"),
         tr("Local"),
@@ -952,20 +958,15 @@ void CircleDrawingWorkspace::retranslateUi()
     if (m_traceValid) {
         updateParametersSummary();
         {
-            const QSignalBlocker tableBlocker(m_stepTable);
             const QSignalBlocker selBlocker(m_stepTable->selectionModel());
-            for (int row = 0; row < m_stepTable->rowCount(); ++row) {
-                const CircleStep* step = m_trace.stepAt(row);
-                if (!step) {
-                    continue;
-                }
-                if (QTableWidgetItem* item = m_stepTable->item(row, 4)) {
-                    item->setText(movementDisplayName(step->movement));
-                }
-            }
+            populateTable();
             if (savedRow >= 0 && savedRow < m_stepTable->rowCount()) {
+                const QSignalBlocker tableBlocker(m_stepTable);
                 m_stepTable->setCurrentCell(savedRow, std::max(0, savedCol),
                                             QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            }
+            if (m_stepTable->verticalScrollBar()) {
+                m_stepTable->verticalScrollBar()->setValue(savedScroll);
             }
         }
         applyStepToUi(m_playbackBar->currentStep());

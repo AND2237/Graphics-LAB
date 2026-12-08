@@ -88,16 +88,29 @@ void LearningPage::updateCornerWidgetPosition()
         return;
     }
 
-    const Qt::Corner targetCorner = isRightToLeft() ? Qt::TopLeftCorner : Qt::TopRightCorner;
-    const Qt::Corner otherCorner = isRightToLeft() ? Qt::TopRightCorner : Qt::TopLeftCorner;
-
-    if (m_tabs->cornerWidget(otherCorner) == m_cornerWidget) {
-        m_tabs->setCornerWidget(nullptr, otherCorner);
+    // Qt mirrors Qt::TopRightCorner automatically to the physical top-left under RTL.
+    if (m_tabs->cornerWidget(Qt::TopLeftCorner) == m_cornerWidget) {
+        m_tabs->setCornerWidget(nullptr, Qt::TopLeftCorner);
     }
-    if (m_tabs->cornerWidget(targetCorner) != m_cornerWidget) {
-        m_tabs->setCornerWidget(m_cornerWidget, targetCorner);
+    if (m_tabs->cornerWidget(Qt::TopRightCorner) != m_cornerWidget) {
+        m_tabs->setCornerWidget(m_cornerWidget, Qt::TopRightCorner);
     }
     m_cornerWidget->show();
+
+    const Qt::Alignment leadAlign = (isRightToLeft() ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignTop;
+    if (m_aboutIdentityCard.title) {
+        m_aboutIdentityCard.title->setAlignment(leadAlign);
+    }
+    for (QLabel* keyLbl : m_aboutKeyLabels) {
+        if (keyLbl) {
+            keyLbl->setAlignment(leadAlign);
+        }
+    }
+    for (QLabel* valLbl : m_aboutValLabels) {
+        if (valLbl) {
+            valLbl->setAlignment(leadAlign);
+        }
+    }
 }
 
 QFrame* LearningPage::createSectionCard(QWidget* parent, QVBoxLayout** outLayout, SectionCardRefs* outRefs)
@@ -256,7 +269,7 @@ QWidget* LearningPage::createAboutTab(QWidget* parent)
 
     auto* metaGrid = new QGridLayout();
     metaGrid->setContentsMargins(0, 4, 0, 0);
-    metaGrid->setHorizontalSpacing(14);
+    metaGrid->setHorizontalSpacing(18);
     metaGrid->setVerticalSpacing(6);
 
     const char* valueObjectNames[5] = {
@@ -273,13 +286,17 @@ QWidget* LearningPage::createAboutTab(QWidget* parent)
         auto* valLbl = new QLabel(techCard);
         valLbl->setObjectName(QString::fromLatin1(valueObjectNames[row]));
         valLbl->setProperty("infoValue", true);
+        valLbl->setLayoutDirection(Qt::LeftToRight);
         valLbl->setWordWrap(true);
-        metaGrid->addWidget(keyLbl, row, 0, Qt::AlignTop);
-        metaGrid->addWidget(valLbl, row, 1, Qt::AlignTop);
+        metaGrid->addWidget(keyLbl, row, 0);
+        metaGrid->addWidget(valLbl, row, 1);
         m_aboutKeyLabels[static_cast<std::size_t>(row)] = keyLbl;
         m_aboutValLabels[static_cast<std::size_t>(row)] = valLbl;
     }
-    metaGrid->setColumnStretch(1, 1);
+    metaGrid->setColumnMinimumWidth(1, 130);
+    metaGrid->setColumnStretch(0, 0);
+    metaGrid->setColumnStretch(1, 0);
+    metaGrid->setColumnStretch(2, 1);
 
     techLayout->addLayout(metaGrid);
     mainLayout->addWidget(techCard);

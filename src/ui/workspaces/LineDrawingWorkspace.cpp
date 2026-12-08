@@ -1,5 +1,6 @@
 #include "ui/workspaces/LineDrawingWorkspace.h"
 
+#include "app/Localization.h"
 #include "core/raster/LineAlgorithms.h"
 #include "ui/CanvasWidget.h"
 #include "ui/PlaybackBar.h"
@@ -15,6 +16,7 @@
 #include <QLocale>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -512,15 +514,16 @@ void LineDrawingWorkspace::populateTable()
             continue;
         }
 
-        const QString pixelText = QStringLiteral("(%1, %2)").arg(step->pixel.x).arg(step->pixel.y);
+        const QString pixelText = Localization::ltrIsolateIfRtl(
+            QStringLiteral("(%1, %2)").arg(step->pixel.x).arg(step->pixel.y));
         const QString calcXText = step->calculatedX.has_value()
-            ? QString::number(*step->calculatedX, 'f', 3)
+            ? Localization::ltrIsolateIfRtl(QString::number(*step->calculatedX, 'f', 3))
             : QStringLiteral("-");
         const QString calcYText = step->calculatedY.has_value()
-            ? QString::number(*step->calculatedY, 'f', 3)
+            ? Localization::ltrIsolateIfRtl(QString::number(*step->calculatedY, 'f', 3))
             : QStringLiteral("-");
         const QString decisionText = step->decisionParameter.has_value()
-            ? QString::number(*step->decisionParameter)
+            ? Localization::ltrIsolateIfRtl(QString::number(*step->decisionParameter))
             : QStringLiteral("-");
 
         QString moveText = QStringLiteral("-");
@@ -579,11 +582,12 @@ void LineDrawingWorkspace::applyStepToUi(int index)
     }
 
     m_stepValue->setText(tr("Step %1 / %2").arg(index + 1).arg(m_trace.stepCount()));
-    m_pixelValue->setText(QStringLiteral("(%1, %2)").arg(current->pixel.x).arg(current->pixel.y));
+    m_pixelValue->setText(Localization::ltrIsolateIfRtl(
+        QStringLiteral("(%1, %2)").arg(current->pixel.x).arg(current->pixel.y)));
     m_algorithmValue->setText(algorithmDisplayName(m_trace.algorithm));
 
     if (current->decisionParameter.has_value()) {
-        m_decisionValue->setText(QString::number(*current->decisionParameter));
+        m_decisionValue->setText(Localization::ltrIsolateIfRtl(QString::number(*current->decisionParameter)));
     } else {
         m_decisionValue->setText(QStringLiteral("-"));
     }
@@ -795,6 +799,7 @@ void LineDrawingWorkspace::retranslateUi()
 
     const int savedRow = m_stepTable->currentRow();
     const int savedCol = m_stepTable->currentColumn();
+    const int savedScroll = m_stepTable->verticalScrollBar() ? m_stepTable->verticalScrollBar()->value() : 0;
     m_stepTable->setHorizontalHeaderLabels({
         tr("Step"),
         tr("Pixel"),
@@ -807,25 +812,15 @@ void LineDrawingWorkspace::retranslateUi()
     if (m_traceValid) {
         updateParametersSummary();
         {
-            const QSignalBlocker tableBlocker(m_stepTable);
             const QSignalBlocker selBlocker(m_stepTable->selectionModel());
-            const bool isDda = (m_trace.algorithm == LineAlgorithm::DDA);
-            for (int row = 0; row < m_stepTable->rowCount(); ++row) {
-                const LineStep* step = m_trace.stepAt(row);
-                if (!step) {
-                    continue;
-                }
-                QString moveText = QStringLiteral("-");
-                if (!isDda || step->movement == LineMove::Start) {
-                    moveText = movementDisplayName(step->movement);
-                }
-                if (QTableWidgetItem* item = m_stepTable->item(row, 5)) {
-                    item->setText(moveText);
-                }
-            }
+            populateTable();
             if (savedRow >= 0 && savedRow < m_stepTable->rowCount()) {
+                const QSignalBlocker tableBlocker(m_stepTable);
                 m_stepTable->setCurrentCell(savedRow, std::max(0, savedCol),
                                             QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            }
+            if (m_stepTable->verticalScrollBar()) {
+                m_stepTable->verticalScrollBar()->setValue(savedScroll);
             }
         }
         applyStepToUi(m_playbackBar->currentStep());

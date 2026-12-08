@@ -164,13 +164,23 @@ QWidget* DashboardPage::createLabCard(const QString& buttonObjectName, LabCardRe
 void DashboardPage::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
-    if (event && event->type() == QEvent::LanguageChange) {
+    if (!event) {
+        return;
+    }
+    if (event->type() == QEvent::LanguageChange) {
         retranslateUi();
+    } else if (event->type() == QEvent::LayoutDirectionChange) {
+        if (m_titleLabel) {
+            m_titleLabel->setAlignment((isRightToLeft() ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter);
+        }
     }
 }
 
 void DashboardPage::retranslateUi()
 {
+    if (m_titleLabel) {
+        m_titleLabel->setAlignment((isRightToLeft() ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter);
+    }
     m_badgeLabel->setText(tr("COMPUTER GRAPHICS WORKSPACE"));
     m_titleLabel->setText(tr("GRAPHICS LAB"));
     m_subtitleLabel->setText(tr("Interactive Computer Graphics Laboratory"));

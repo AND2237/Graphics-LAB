@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QSettings>
 
 Localization::Localization(QObject* parent)
@@ -41,6 +42,13 @@ QString Localization::normalizeLanguageCode(const QString& code)
 QString Localization::ltrIsolate(const QString& text)
 {
     return QString(QChar(0x2066)) + text + QString(QChar(0x2069));
+}
+
+QString Localization::ltrIsolateIfRtl(const QString& text)
+{
+    return (QGuiApplication::layoutDirection() == Qt::RightToLeft)
+        ? ltrIsolate(text)
+        : text;
 }
 
 QString Localization::savedLanguage() const

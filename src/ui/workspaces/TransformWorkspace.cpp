@@ -1,5 +1,6 @@
 #include "ui/workspaces/TransformWorkspace.h"
 
+#include "app/Localization.h"
 #include "core/transform/TransformationAlgorithms.h"
 #include "ui/CanvasWidget.h"
 #include "ui/PlaybackBar.h"
@@ -74,7 +75,7 @@ QDoubleSpinBox* createParamSpin(double minVal,
     spin->setDecimals(2);
     spin->setSingleStep(stepVal);
     spin->setValue(defaultVal);
-    spin->setMinimumWidth(58);
+    spin->setMinimumWidth(68);
     return spin;
 }
 
@@ -137,7 +138,7 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     leftScroll->setObjectName(QStringLiteral("transformLeftScroll"));
     leftScroll->setWidgetResizable(true);
     leftScroll->setFrameShape(QFrame::NoFrame);
-    leftScroll->setFixedWidth(256);
+    leftScroll->setFixedWidth(268);
 
     auto* leftContainer = new QWidget(leftScroll);
     leftContainer->setObjectName(QStringLiteral("transformLeftContainer"));
@@ -176,6 +177,7 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     m_vertexEditorTable = new QTableWidget(shapeCard);
     m_vertexEditorTable->setObjectName(QStringLiteral("vertexEditorTable"));
     m_vertexEditorTable->setLocale(QLocale::c());
+    m_vertexEditorTable->setLayoutDirection(Qt::LeftToRight);
     m_vertexEditorTable->setColumnCount(3);
     m_vertexEditorTable->setHorizontalHeaderLabels({tr("Vertex"), tr("X"), tr("Y")});
     m_vertexEditorTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -1202,12 +1204,14 @@ void TransformWorkspace::applyStepToUi(int index)
             return item;
         };
 
-        const QString beforeText = QStringLiteral("(%1, %2)")
-            .arg(formatMatrixNumber(before.x), formatMatrixNumber(before.y));
-        const QString afterText = QStringLiteral("(%1, %2)")
-            .arg(formatMatrixNumber(after.x), formatMatrixNumber(after.y));
+        const QString beforeText = Localization::ltrIsolateIfRtl(
+            QStringLiteral("(%1, %2)")
+                .arg(formatMatrixNumber(before.x), formatMatrixNumber(before.y)));
+        const QString afterText = Localization::ltrIsolateIfRtl(
+            QStringLiteral("(%1, %2)")
+                .arg(formatMatrixNumber(after.x), formatMatrixNumber(after.y)));
 
-        m_coordTraceTable->setItem(row, 0, makeItem(QStringLiteral("V%1").arg(row)));
+        m_coordTraceTable->setItem(row, 0, makeItem(Localization::ltrIsolateIfRtl(QStringLiteral("V%1").arg(row))));
         m_coordTraceTable->setItem(row, 1, makeItem(beforeText));
         m_coordTraceTable->setItem(row, 2, makeItem(afterText));
     }
@@ -1404,7 +1408,7 @@ void TransformWorkspace::updateResponsiveLayout()
         return;
     }
 
-    const int availRightWidth = width() - 256 - 34;
+    const int availRightWidth = width() - 268 - 34;
     if (availRightWidth <= 0) {
         return;
     }
