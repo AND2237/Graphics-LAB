@@ -88,9 +88,10 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     controlLayout->setContentsMargins(12, 8, 12, 8);
     controlLayout->setSpacing(6);
 
-    auto* topRow = new QHBoxLayout();
-    topRow->setContentsMargins(0, 0, 0, 0);
-    topRow->setSpacing(8);
+    auto* headerGrid = new QGridLayout();
+    headerGrid->setContentsMargins(0, 0, 0, 0);
+    headerGrid->setHorizontalSpacing(8);
+    headerGrid->setVerticalSpacing(5);
 
     auto* algoLabel = new QLabel(tr("Algorithm:"), controlCard);
     algoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
@@ -102,18 +103,31 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     m_algorithmCombo->addItem(tr("Incremental Polar"), static_cast<int>(CircleAlgorithm::IncrementalPolar));
     m_algorithmCombo->addItem(tr("Midpoint"), static_cast<int>(CircleAlgorithm::Midpoint));
     m_algorithmCombo->addItem(tr("Bresenham"), static_cast<int>(CircleAlgorithm::Bresenham));
-    m_algorithmCombo->setCurrentIndex(3); // Default to Midpoint r=8 lecture example
-    m_algorithmCombo->setMinimumWidth(134);
+    m_algorithmCombo->setCurrentIndex(3); // Default to Midpoint r=8 standard circle
+    m_algorithmCombo->setMinimumWidth(148);
 
-    auto* legendRow = new QHBoxLayout();
+    auto* legendWidget = new QWidget(controlCard);
+    auto* legendRow = new QHBoxLayout(legendWidget);
     legendRow->setContentsMargins(0, 0, 0, 0);
     legendRow->setSpacing(10);
     legendRow->addWidget(createCircleLegendSwatch(
-        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Circle"), controlCard));
+        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Circle"), legendWidget));
     legendRow->addWidget(createCircleLegendSwatch(
-        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), controlCard));
+        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), legendWidget));
     legendRow->addWidget(createCircleLegendSwatch(
-        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Group"), controlCard));
+        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Group"), legendWidget));
+
+    auto* exampleLabel = new QLabel(tr("Example:"), controlCard);
+    exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+
+    m_exampleCombo = new QComboBox(controlCard);
+    m_exampleCombo->setObjectName(QStringLiteral("comboCircleExample"));
+    m_exampleCombo->addItem(tr("Lecture Example"));
+    m_exampleCombo->addItem(tr("Standard Circle"));
+    m_exampleCombo->addItem(tr("Off-Center Circle"));
+    m_exampleCombo->addItem(tr("Custom"));
+    m_exampleCombo->setCurrentIndex(1); // Matches default (0, 0), r=8
+    m_exampleCombo->setMinimumWidth(148);
 
     m_runButton = new QPushButton(tr("Run Algorithm"), controlCard);
     m_runButton->setObjectName(QStringLiteral("btnRunCircleAlgorithm"));
@@ -121,12 +135,13 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     m_runButton->setCursor(Qt::PointingHandCursor);
     m_runButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-    topRow->addWidget(algoLabel);
-    topRow->addWidget(m_algorithmCombo);
-    topRow->addStretch(1);
-    topRow->addLayout(legendRow);
-    topRow->addSpacing(4);
-    topRow->addWidget(m_runButton);
+    headerGrid->addWidget(algoLabel, 0, 0);
+    headerGrid->addWidget(m_algorithmCombo, 0, 1);
+    headerGrid->addWidget(legendWidget, 0, 3, Qt::AlignRight | Qt::AlignVCenter);
+    headerGrid->addWidget(exampleLabel, 1, 0);
+    headerGrid->addWidget(m_exampleCombo, 1, 1);
+    headerGrid->addWidget(m_runButton, 1, 3, Qt::AlignRight | Qt::AlignVCenter);
+    headerGrid->setColumnStretch(2, 1);
 
     auto* inputRow = new QHBoxLayout();
     inputRow->setContentsMargins(0, 0, 0, 0);
@@ -174,7 +189,7 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     m_summaryLabel->setWordWrap(true);
     m_summaryLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
 
-    controlLayout->addLayout(topRow);
+    controlLayout->addLayout(headerGrid);
     controlLayout->addLayout(inputRow);
     controlLayout->addWidget(m_summaryLabel);
     rootLayout->addWidget(controlCard);
@@ -295,6 +310,8 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     connect(m_runButton, &QPushButton::clicked, this, &CircleDrawingWorkspace::runAlgorithm);
     connect(m_algorithmCombo, qOverload<int>(&QComboBox::currentIndexChanged),
             this, &CircleDrawingWorkspace::onAlgorithmChanged);
+    connect(m_exampleCombo, qOverload<int>(&QComboBox::currentIndexChanged),
+            this, &CircleDrawingWorkspace::onExampleSelected);
     connect(m_xcSpin, qOverload<int>(&QSpinBox::valueChanged),
             this, &CircleDrawingWorkspace::onInputsModified);
     connect(m_ycSpin, qOverload<int>(&QSpinBox::valueChanged),
@@ -402,8 +419,44 @@ void CircleDrawingWorkspace::onAlgorithmChanged(int /*index*/)
     invalidateTrace();
 }
 
+void CircleDrawingWorkspace::applyExamplePreset(int index)
+{
+    const QSignalBlocker bxc(m_xcSpin);
+    const QSignalBlocker byc(m_ycSpin);
+    const QSignalBlocker br(m_radiusSpin);
+
+    if (index == 0) {
+        // Lecture Example: (0, 0), r = 5
+        m_xcSpin->setValue(0);
+        m_ycSpin->setValue(0);
+        m_radiusSpin->setValue(5);
+    } else if (index == 1) {
+        // Standard Circle: (0, 0), r = 8
+        m_xcSpin->setValue(0);
+        m_ycSpin->setValue(0);
+        m_radiusSpin->setValue(8);
+    } else if (index == 2) {
+        // Off-Center Circle: (3, -2), r = 5
+        m_xcSpin->setValue(3);
+        m_ycSpin->setValue(-2);
+        m_radiusSpin->setValue(5);
+    }
+}
+
+void CircleDrawingWorkspace::onExampleSelected(int index)
+{
+    applyExamplePreset(index);
+    invalidateTrace();
+}
+
 void CircleDrawingWorkspace::onInputsModified()
 {
+    QObject* src = sender();
+    const bool geometryChanged = (src == m_xcSpin || src == m_ycSpin || src == m_radiusSpin);
+    if (geometryChanged && m_exampleCombo && m_exampleCombo->currentIndex() != 3) {
+        const QSignalBlocker blocker(m_exampleCombo);
+        m_exampleCombo->setCurrentIndex(3); // Custom
+    }
     invalidateTrace();
 }
 

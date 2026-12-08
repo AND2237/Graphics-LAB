@@ -89,9 +89,10 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     controlLayout->setContentsMargins(12, 8, 12, 8);
     controlLayout->setSpacing(6);
 
-    auto* topRow = new QHBoxLayout();
-    topRow->setContentsMargins(0, 0, 0, 0);
-    topRow->setSpacing(8);
+    auto* headerGrid = new QGridLayout();
+    headerGrid->setContentsMargins(0, 0, 0, 0);
+    headerGrid->setHorizontalSpacing(8);
+    headerGrid->setVerticalSpacing(5);
 
     auto* algoLabel = new QLabel(tr("Algorithm:"), controlCard);
     algoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
@@ -103,17 +104,29 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     m_algorithmCombo->addItem(tr("Polar"), static_cast<int>(EllipseAlgorithm::Polar));
     m_algorithmCombo->addItem(tr("Midpoint"), static_cast<int>(EllipseAlgorithm::Midpoint));
     m_algorithmCombo->setCurrentIndex(3); // Default to Midpoint Ellipse
-    m_algorithmCombo->setMinimumWidth(132);
+    m_algorithmCombo->setMinimumWidth(178);
 
-    auto* legendRow = new QHBoxLayout();
+    auto* legendWidget = new QWidget(controlCard);
+    auto* legendRow = new QHBoxLayout(legendWidget);
     legendRow->setContentsMargins(0, 0, 0, 0);
     legendRow->setSpacing(10);
     legendRow->addWidget(createEllipseLegendSwatch(
-        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Ellipse"), controlCard));
+        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Ellipse"), legendWidget));
     legendRow->addWidget(createEllipseLegendSwatch(
-        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), controlCard));
+        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), legendWidget));
     legendRow->addWidget(createEllipseLegendSwatch(
-        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Group"), controlCard));
+        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Group"), legendWidget));
+
+    auto* exampleLabel = new QLabel(tr("Example:"), controlCard);
+    exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+
+    m_exampleCombo = new QComboBox(controlCard);
+    m_exampleCombo->setObjectName(QStringLiteral("comboEllipseExample"));
+    m_exampleCombo->addItem(tr("Lecture Midpoint Example"));
+    m_exampleCombo->addItem(tr("Standard Ellipse"));
+    m_exampleCombo->addItem(tr("Custom"));
+    m_exampleCombo->setCurrentIndex(1); // Matches default (0, 0), rx=8, ry=5
+    m_exampleCombo->setMinimumWidth(178);
 
     m_runButton = new QPushButton(tr("Run Algorithm"), controlCard);
     m_runButton->setObjectName(QStringLiteral("btnRunEllipseAlgorithm"));
@@ -121,12 +134,13 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     m_runButton->setCursor(Qt::PointingHandCursor);
     m_runButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-    topRow->addWidget(algoLabel);
-    topRow->addWidget(m_algorithmCombo);
-    topRow->addStretch(1);
-    topRow->addLayout(legendRow);
-    topRow->addSpacing(4);
-    topRow->addWidget(m_runButton);
+    headerGrid->addWidget(algoLabel, 0, 0);
+    headerGrid->addWidget(m_algorithmCombo, 0, 1);
+    headerGrid->addWidget(legendWidget, 0, 3, Qt::AlignRight | Qt::AlignVCenter);
+    headerGrid->addWidget(exampleLabel, 1, 0);
+    headerGrid->addWidget(m_exampleCombo, 1, 1);
+    headerGrid->addWidget(m_runButton, 1, 3, Qt::AlignRight | Qt::AlignVCenter);
+    headerGrid->setColumnStretch(2, 1);
 
     auto* inputRow = new QHBoxLayout();
     inputRow->setContentsMargins(0, 0, 0, 0);
@@ -181,7 +195,7 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     m_summaryLabel->setWordWrap(true);
     m_summaryLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
 
-    controlLayout->addLayout(topRow);
+    controlLayout->addLayout(headerGrid);
     controlLayout->addLayout(inputRow);
     controlLayout->addWidget(m_summaryLabel);
     rootLayout->addWidget(controlCard);
@@ -304,6 +318,8 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     connect(m_runButton, &QPushButton::clicked, this, &EllipseDrawingWorkspace::runAlgorithm);
     connect(m_algorithmCombo, qOverload<int>(&QComboBox::currentIndexChanged),
             this, &EllipseDrawingWorkspace::onAlgorithmChanged);
+    connect(m_exampleCombo, qOverload<int>(&QComboBox::currentIndexChanged),
+            this, &EllipseDrawingWorkspace::onExampleSelected);
     connect(m_xcSpin, qOverload<int>(&QSpinBox::valueChanged),
             this, &EllipseDrawingWorkspace::onInputsModified);
     connect(m_ycSpin, qOverload<int>(&QSpinBox::valueChanged),
@@ -411,8 +427,43 @@ void EllipseDrawingWorkspace::onAlgorithmChanged(int /*index*/)
     invalidateTrace();
 }
 
+void EllipseDrawingWorkspace::applyExamplePreset(int index)
+{
+    const QSignalBlocker bxc(m_xcSpin);
+    const QSignalBlocker byc(m_ycSpin);
+    const QSignalBlocker brx(m_rxSpin);
+    const QSignalBlocker bry(m_rySpin);
+
+    if (index == 0) {
+        // Lecture Midpoint Example: (0, 0), rx = 6, ry = 4
+        m_xcSpin->setValue(0);
+        m_ycSpin->setValue(0);
+        m_rxSpin->setValue(6);
+        m_rySpin->setValue(4);
+    } else if (index == 1) {
+        // Standard Ellipse: (0, 0), rx = 8, ry = 5
+        m_xcSpin->setValue(0);
+        m_ycSpin->setValue(0);
+        m_rxSpin->setValue(8);
+        m_rySpin->setValue(5);
+    }
+}
+
+void EllipseDrawingWorkspace::onExampleSelected(int index)
+{
+    applyExamplePreset(index);
+    invalidateTrace();
+}
+
 void EllipseDrawingWorkspace::onInputsModified()
 {
+    QObject* src = sender();
+    const bool geometryChanged =
+        (src == m_xcSpin || src == m_ycSpin || src == m_rxSpin || src == m_rySpin);
+    if (geometryChanged && m_exampleCombo && m_exampleCombo->currentIndex() != 2) {
+        const QSignalBlocker blocker(m_exampleCombo);
+        m_exampleCombo->setCurrentIndex(2); // Custom
+    }
     invalidateTrace();
 }
 

@@ -199,6 +199,30 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     opHeading->setObjectName(QStringLiteral("panelHeading"));
     opLayout->addWidget(opHeading);
 
+    auto* exampleRow = new QHBoxLayout();
+    exampleRow->setContentsMargins(0, 0, 0, 0);
+    exampleRow->setSpacing(6);
+
+    auto* exampleLabel = new QLabel(tr("Example:"), opCard);
+    exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+
+    m_exampleCombo = new QComboBox(opCard);
+    m_exampleCombo->setObjectName(QStringLiteral("comboTransformExample"));
+    m_exampleCombo->addItem(tr("Translation"));
+    m_exampleCombo->addItem(tr("Scaling"));
+    m_exampleCombo->addItem(tr("Rotation"));
+    m_exampleCombo->addItem(tr("Arbitrary-Pivot Rotation"));
+    m_exampleCombo->addItem(tr("Reflection"));
+    m_exampleCombo->addItem(tr("Horizontal Shearing"));
+    m_exampleCombo->addItem(tr("Vertical Shearing"));
+    m_exampleCombo->addItem(tr("Composite Transformation"));
+    m_exampleCombo->addItem(tr("Custom"));
+    m_exampleCombo->setCurrentIndex(8); // Empty queue at startup
+
+    exampleRow->addWidget(exampleLabel);
+    exampleRow->addWidget(m_exampleCombo, 1);
+    opLayout->addLayout(exampleRow);
+
     auto* typeRow = new QHBoxLayout();
     typeRow->setContentsMargins(0, 0, 0, 0);
     typeRow->setSpacing(6);
@@ -534,6 +558,8 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     connect(m_removeVertexBtn, &QPushButton::clicked,
             this, &TransformWorkspace::removeSelectedVertex);
 
+    connect(m_exampleCombo, qOverload<int>(&QComboBox::currentIndexChanged),
+            this, &TransformWorkspace::onExampleSelected);
     connect(m_transformTypeCombo, qOverload<int>(&QComboBox::currentIndexChanged),
             this, &TransformWorkspace::onTransformTypeChanged);
     connect(m_addOpBtn, &QPushButton::clicked,
@@ -783,11 +809,174 @@ TransformOperation TransformWorkspace::readCurrentOperationInput() const
     return op;
 }
 
+void TransformWorkspace::applyOperationToBuilder(const TransformOperation& op)
+{
+    const int typeIndex = m_transformTypeCombo->findData(static_cast<int>(op.type));
+    if (typeIndex >= 0) {
+        const QSignalBlocker typeBlocker(m_transformTypeCombo);
+        m_transformTypeCombo->setCurrentIndex(typeIndex);
+        m_paramStack->setCurrentIndex(typeIndex);
+    }
+
+    switch (op.type) {
+    case TransformType::Translation: {
+        const QSignalBlocker bx(m_txSpin);
+        const QSignalBlocker by(m_tySpin);
+        m_txSpin->setValue(op.tx);
+        m_tySpin->setValue(op.ty);
+        break;
+    }
+    case TransformType::Scaling: {
+        const QSignalBlocker bx(m_sxSpin);
+        const QSignalBlocker by(m_sySpin);
+        m_sxSpin->setValue(op.sx);
+        m_sySpin->setValue(op.sy);
+        break;
+    }
+    case TransformType::Rotation: {
+        const QSignalBlocker ba(m_angleSpin);
+        const QSignalBlocker bx(m_pivotXSpin);
+        const QSignalBlocker by(m_pivotYSpin);
+        m_angleSpin->setValue(op.angleDegrees);
+        m_pivotXSpin->setValue(op.pivot.x);
+        m_pivotYSpin->setValue(op.pivot.y);
+        break;
+    }
+    case TransformType::Reflection: {
+        const int axisIdx = m_reflectionCombo->findData(static_cast<int>(op.reflectionAxis));
+        if (axisIdx >= 0) {
+            const QSignalBlocker br(m_reflectionCombo);
+            m_reflectionCombo->setCurrentIndex(axisIdx);
+        }
+        break;
+    }
+    case TransformType::Shearing: {
+        const int shearIdx = m_shearAxisCombo->findData(static_cast<int>(op.shearAxis));
+        if (shearIdx >= 0) {
+            const QSignalBlocker bs(m_shearAxisCombo);
+            m_shearAxisCombo->setCurrentIndex(shearIdx);
+        }
+        const QSignalBlocker bf(m_shearFactorSpin);
+        m_shearFactorSpin->setValue(op.shearFactor);
+        break;
+    }
+    }
+}
+
+void TransformWorkspace::applyOperationPreset(int exampleIndex)
+{
+    std::vector<TransformOperation> ops;
+
+    switch (exampleIndex) {
+    case 0: {
+        TransformOperation op;
+        op.type = TransformType::Translation;
+        op.tx = 2.0;
+        op.ty = 3.0;
+        ops.push_back(op);
+        break;
+    }
+    case 1: {
+        TransformOperation op;
+        op.type = TransformType::Scaling;
+        op.sx = 2.0;
+        op.sy = 1.5;
+        ops.push_back(op);
+        break;
+    }
+    case 2: {
+        TransformOperation op;
+        op.type = TransformType::Rotation;
+        op.angleDegrees = 90.0;
+        op.pivot = Point2d{0.0, 0.0};
+        ops.push_back(op);
+        break;
+    }
+    case 3: {
+        TransformOperation op;
+        op.type = TransformType::Rotation;
+        op.angleDegrees = 90.0;
+        op.pivot = Point2d{2.0, -1.0};
+        ops.push_back(op);
+        break;
+    }
+    case 4: {
+        TransformOperation op;
+        op.type = TransformType::Reflection;
+        op.reflectionAxis = ReflectionAxis::XAxis;
+        ops.push_back(op);
+        break;
+    }
+    case 5: {
+        TransformOperation op;
+        op.type = TransformType::Shearing;
+        op.shearAxis = ShearAxis::Horizontal;
+        op.shearFactor = 1.0;
+        ops.push_back(op);
+        break;
+    }
+    case 6: {
+        TransformOperation op;
+        op.type = TransformType::Shearing;
+        op.shearAxis = ShearAxis::Vertical;
+        op.shearFactor = 1.0;
+        ops.push_back(op);
+        break;
+    }
+    case 7: {
+        TransformOperation scaleOp;
+        scaleOp.type = TransformType::Scaling;
+        scaleOp.sx = 1.5;
+        scaleOp.sy = 2.0;
+
+        TransformOperation rotOp;
+        rotOp.type = TransformType::Rotation;
+        rotOp.angleDegrees = 90.0;
+        rotOp.pivot = Point2d{0.0, 0.0};
+
+        TransformOperation transOp;
+        transOp.type = TransformType::Translation;
+        transOp.tx = 3.0;
+        transOp.ty = -1.0;
+
+        ops.push_back(scaleOp);
+        ops.push_back(rotOp);
+        ops.push_back(transOp);
+        break;
+    }
+    default:
+        return;
+    }
+
+    applyOperationToBuilder(ops.front());
+    m_operations = std::move(ops);
+    refreshOperationListLabels();
+    m_operationList->setCurrentRow(0);
+    updateActionButtons();
+}
+
+void TransformWorkspace::markCustomExample()
+{
+    if (m_exampleCombo && m_exampleCombo->currentIndex() != 8) {
+        const QSignalBlocker blocker(m_exampleCombo);
+        m_exampleCombo->setCurrentIndex(8); // Custom
+    }
+}
+
+void TransformWorkspace::onExampleSelected(int index)
+{
+    if (index >= 0 && index < 8) {
+        applyOperationPreset(index);
+    }
+    invalidateTrace();
+}
+
 void TransformWorkspace::addOperation()
 {
     m_operations.push_back(readCurrentOperationInput());
     refreshOperationListLabels();
     m_operationList->setCurrentRow(static_cast<int>(m_operations.size()) - 1);
+    markCustomExample();
     updateActionButtons();
     invalidateTrace();
 }
@@ -803,6 +992,7 @@ void TransformWorkspace::removeSelectedOperation()
     if (!m_operations.empty()) {
         m_operationList->setCurrentRow(std::min(row, static_cast<int>(m_operations.size()) - 1));
     }
+    markCustomExample();
     updateActionButtons();
     invalidateTrace();
 }
@@ -817,6 +1007,7 @@ void TransformWorkspace::moveSelectedOperationUp()
               m_operations[static_cast<std::size_t>(row)]);
     refreshOperationListLabels();
     m_operationList->setCurrentRow(row - 1);
+    markCustomExample();
     updateActionButtons();
     invalidateTrace();
 }
@@ -831,6 +1022,7 @@ void TransformWorkspace::moveSelectedOperationDown()
               m_operations[static_cast<std::size_t>(row + 1)]);
     refreshOperationListLabels();
     m_operationList->setCurrentRow(row + 1);
+    markCustomExample();
     updateActionButtons();
     invalidateTrace();
 }

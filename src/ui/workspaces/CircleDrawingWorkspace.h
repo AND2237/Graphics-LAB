@@ -32,11 +32,13 @@ public slots:
 
 private slots:
     void onAlgorithmChanged(int index);
+    void onExampleSelected(int index);
     void onInputsModified();
     void onPlaybackStepChanged(int index);
     void onTableSelectionChanged();
 
 private:
+    void applyExamplePreset(int index);
     void updateAngularControlState();
     void updateParametersSummary();
     void populateTable();
@@ -52,6 +54,7 @@ private:
     bool m_traceValid = false;
 
     QComboBox* m_algorithmCombo = nullptr;
+    QComboBox* m_exampleCombo = nullptr;
     QSpinBox* m_xcSpin = nullptr;
     QSpinBox* m_ycSpin = nullptr;
     QSpinBox* m_radiusSpin = nullptr;

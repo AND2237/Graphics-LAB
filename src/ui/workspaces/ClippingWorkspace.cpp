@@ -268,12 +268,31 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
 
     // Input Page 0: Point
     auto* pointPage = new QWidget(m_inputStack);
-    auto* pointGrid = new QGridLayout(pointPage);
+    auto* pointLayout = new QVBoxLayout(pointPage);
+    pointLayout->setContentsMargins(0, 0, 0, 0);
+    pointLayout->setSpacing(5);
+
+    auto* pointExampleRow = new QHBoxLayout();
+    pointExampleRow->setSpacing(6);
+    auto* pointExampleLabel = new QLabel(tr("Example:"), pointPage);
+    pointExampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_pointExampleCombo = new QComboBox(pointPage);
+    m_pointExampleCombo->setObjectName(QStringLiteral("comboPointClipExample"));
+    m_pointExampleCombo->addItem(tr("Inside Point"));
+    m_pointExampleCombo->addItem(tr("Outside Point"));
+    m_pointExampleCombo->addItem(tr("Boundary Point"));
+    m_pointExampleCombo->addItem(tr("Custom"));
+    m_pointExampleCombo->setCurrentIndex(0);
+    pointExampleRow->addWidget(pointExampleLabel);
+    pointExampleRow->addWidget(m_pointExampleCombo, 1);
+    pointLayout->addLayout(pointExampleRow);
+
+    auto* pointGrid = new QGridLayout();
     pointGrid->setContentsMargins(0, 0, 0, 0);
     pointGrid->setHorizontalSpacing(6);
     pointGrid->setVerticalSpacing(4);
     m_pointXSpin = createCoordSpin(-100.0, 100.0, 2.0, 1.0, QStringLiteral("spinClipPointX"), pointPage);
-    m_pointYSpin = createCoordSpin(-100.0, 100.0, 3.0, 1.0, QStringLiteral("spinClipPointY"), pointPage);
+    m_pointYSpin = createCoordSpin(-100.0, 100.0, 1.0, 1.0, QStringLiteral("spinClipPointY"), pointPage);
     auto* lPx = new QLabel(tr("P.x:"), pointPage);
     lPx->setObjectName(QStringLiteral("inputFieldLabel"));
     auto* lPy = new QLabel(tr("P.y:"), pointPage);
@@ -284,18 +303,38 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     pointGrid->addWidget(m_pointYSpin, 0, 3);
     pointGrid->setColumnStretch(1, 1);
     pointGrid->setColumnStretch(3, 1);
+    pointLayout->addLayout(pointGrid);
     m_inputStack->addWidget(pointPage);
 
     // Input Page 1: Line
     auto* linePage = new QWidget(m_inputStack);
-    auto* lineGrid = new QGridLayout(linePage);
+    auto* lineLayout = new QVBoxLayout(linePage);
+    lineLayout->setContentsMargins(0, 0, 0, 0);
+    lineLayout->setSpacing(5);
+
+    auto* lineExampleRow = new QHBoxLayout();
+    lineExampleRow->setSpacing(6);
+    auto* lineExampleLabel = new QLabel(tr("Example:"), linePage);
+    lineExampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_lineExampleCombo = new QComboBox(linePage);
+    m_lineExampleCombo->setObjectName(QStringLiteral("comboLineClipExample"));
+    m_lineExampleCombo->addItem(tr("Crossing Segment"));
+    m_lineExampleCombo->addItem(tr("Trivial Accept"));
+    m_lineExampleCombo->addItem(tr("Trivial Reject"));
+    m_lineExampleCombo->addItem(tr("Custom"));
+    m_lineExampleCombo->setCurrentIndex(0);
+    lineExampleRow->addWidget(lineExampleLabel);
+    lineExampleRow->addWidget(m_lineExampleCombo, 1);
+    lineLayout->addLayout(lineExampleRow);
+
+    auto* lineGrid = new QGridLayout();
     lineGrid->setContentsMargins(0, 0, 0, 0);
     lineGrid->setHorizontalSpacing(6);
     lineGrid->setVerticalSpacing(4);
     m_lineX1Spin = createCoordSpin(-100.0, 100.0, -8.0, 1.0, QStringLiteral("spinClipX1"), linePage);
-    m_lineY1Spin = createCoordSpin(-100.0, 100.0, -2.0, 1.0, QStringLiteral("spinClipY1"), linePage);
-    m_lineX2Spin = createCoordSpin(-100.0, 100.0, 7.0, 1.0, QStringLiteral("spinClipX2"), linePage);
-    m_lineY2Spin = createCoordSpin(-100.0, 100.0, 6.0, 1.0, QStringLiteral("spinClipY2"), linePage);
+    m_lineY1Spin = createCoordSpin(-100.0, 100.0, 0.0, 1.0, QStringLiteral("spinClipY1"), linePage);
+    m_lineX2Spin = createCoordSpin(-100.0, 100.0, 8.0, 1.0, QStringLiteral("spinClipX2"), linePage);
+    m_lineY2Spin = createCoordSpin(-100.0, 100.0, 3.0, 1.0, QStringLiteral("spinClipY2"), linePage);
     auto* lX1 = new QLabel(tr("x1:"), linePage);
     lX1->setObjectName(QStringLiteral("inputFieldLabel"));
     auto* lY1 = new QLabel(tr("y1:"), linePage);
@@ -314,6 +353,7 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     lineGrid->addWidget(m_lineY2Spin, 1, 3);
     lineGrid->setColumnStretch(1, 1);
     lineGrid->setColumnStretch(3, 1);
+    lineLayout->addLayout(lineGrid);
     m_inputStack->addWidget(linePage);
 
     // Input Page 2: Polygon
@@ -600,6 +640,10 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
             this, &ClippingWorkspace::onModeChanged);
     connect(m_lineAlgoCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &ClippingWorkspace::onLineAlgorithmChanged);
+    connect(m_pointExampleCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &ClippingWorkspace::onPointExampleSelected);
+    connect(m_lineExampleCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &ClippingWorkspace::onLineExampleSelected);
     connect(m_polyPresetCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &ClippingWorkspace::onPolyPresetChanged);
     connect(m_polyVertexTable, &QTableWidget::itemChanged,
@@ -746,6 +790,7 @@ void ClippingWorkspace::onModeChanged(int index)
 
     m_runBtn->setText(m_mode == Mode::WindowToViewport ? tr("Run Mapping") : tr("Run Clipping"));
 
+    syncExampleCombosWithWindow();
     invalidateTrace();
     runClipping();
 }
@@ -755,6 +800,117 @@ void ClippingWorkspace::onLineAlgorithmChanged(int /*index*/)
     if (m_mode == Mode::Line) {
         invalidateTrace();
         runClipping();
+    }
+}
+
+void ClippingWorkspace::applyPointExamplePreset(int index)
+{
+    if (index < 0 || index >= 3) {
+        return;
+    }
+
+    const QSignalBlocker bw1(m_winXMinSpin);
+    const QSignalBlocker bw2(m_winXMaxSpin);
+    const QSignalBlocker bw3(m_winYMinSpin);
+    const QSignalBlocker bw4(m_winYMaxSpin);
+    const QSignalBlocker bpx(m_pointXSpin);
+    const QSignalBlocker bpy(m_pointYSpin);
+
+    m_winXMinSpin->setValue(-5.0);
+    m_winXMaxSpin->setValue(5.0);
+    m_winYMinSpin->setValue(-5.0);
+    m_winYMaxSpin->setValue(5.0);
+
+    if (index == 0) {
+        // Inside Point: (2, 1)
+        m_pointXSpin->setValue(2.0);
+        m_pointYSpin->setValue(1.0);
+    } else if (index == 1) {
+        // Outside Point: (-7, 2)
+        m_pointXSpin->setValue(-7.0);
+        m_pointYSpin->setValue(2.0);
+    } else {
+        // Boundary Point: (-5, 0) on Left boundary
+        m_pointXSpin->setValue(-5.0);
+        m_pointYSpin->setValue(0.0);
+    }
+}
+
+void ClippingWorkspace::applyLineExamplePreset(int index)
+{
+    if (index < 0 || index >= 3) {
+        return;
+    }
+
+    const QSignalBlocker bw1(m_winXMinSpin);
+    const QSignalBlocker bw2(m_winXMaxSpin);
+    const QSignalBlocker bw3(m_winYMinSpin);
+    const QSignalBlocker bw4(m_winYMaxSpin);
+    const QSignalBlocker bx1(m_lineX1Spin);
+    const QSignalBlocker by1(m_lineY1Spin);
+    const QSignalBlocker bx2(m_lineX2Spin);
+    const QSignalBlocker by2(m_lineY2Spin);
+
+    m_winXMinSpin->setValue(-5.0);
+    m_winXMaxSpin->setValue(5.0);
+    m_winYMinSpin->setValue(-5.0);
+    m_winYMaxSpin->setValue(5.0);
+
+    if (index == 0) {
+        // Crossing Segment: (-8, 0) -> (8, 3)
+        m_lineX1Spin->setValue(-8.0);
+        m_lineY1Spin->setValue(0.0);
+        m_lineX2Spin->setValue(8.0);
+        m_lineY2Spin->setValue(3.0);
+    } else if (index == 1) {
+        // Trivial Accept: (-2, -1) -> (3, 4)
+        m_lineX1Spin->setValue(-2.0);
+        m_lineY1Spin->setValue(-1.0);
+        m_lineX2Spin->setValue(3.0);
+        m_lineY2Spin->setValue(4.0);
+    } else {
+        // Trivial Reject: (-8, 7) -> (-6, 9)
+        m_lineX1Spin->setValue(-8.0);
+        m_lineY1Spin->setValue(7.0);
+        m_lineX2Spin->setValue(-6.0);
+        m_lineY2Spin->setValue(9.0);
+    }
+}
+
+void ClippingWorkspace::syncExampleCombosWithWindow()
+{
+    const bool isStandardWindow =
+        std::abs(m_winXMinSpin->value() + 5.0) < 1e-6 &&
+        std::abs(m_winXMaxSpin->value() - 5.0) < 1e-6 &&
+        std::abs(m_winYMinSpin->value() + 5.0) < 1e-6 &&
+        std::abs(m_winYMaxSpin->value() - 5.0) < 1e-6;
+
+    if (!isStandardWindow) {
+        if (m_mode == Mode::Point && m_pointExampleCombo && m_pointExampleCombo->currentIndex() != 3) {
+            const QSignalBlocker blocker(m_pointExampleCombo);
+            m_pointExampleCombo->setCurrentIndex(3);
+        } else if (m_mode == Mode::Line && m_lineExampleCombo && m_lineExampleCombo->currentIndex() != 3) {
+            const QSignalBlocker blocker(m_lineExampleCombo);
+            m_lineExampleCombo->setCurrentIndex(3);
+        }
+    }
+}
+
+void ClippingWorkspace::onPointExampleSelected(int index)
+{
+    applyPointExamplePreset(index);
+    updateWindowValidation();
+    if (m_mode == Mode::Point) {
+        invalidateTrace();
+    }
+}
+
+void ClippingWorkspace::onLineExampleSelected(int index)
+{
+    applyLineExamplePreset(index);
+    updateWindowValidation();
+    if (m_mode == Mode::Line) {
+        invalidateTrace();
     }
 }
 
@@ -784,6 +940,13 @@ void ClippingWorkspace::onPolyVertexItemChanged(QTableWidgetItem* item)
 
 void ClippingWorkspace::onInputModified()
 {
+    if (m_mode == Mode::Point && m_pointExampleCombo && m_pointExampleCombo->currentIndex() != 3) {
+        const QSignalBlocker blocker(m_pointExampleCombo);
+        m_pointExampleCombo->setCurrentIndex(3); // Custom
+    } else if (m_mode == Mode::Line && m_lineExampleCombo && m_lineExampleCombo->currentIndex() != 3) {
+        const QSignalBlocker blocker(m_lineExampleCombo);
+        m_lineExampleCombo->setCurrentIndex(3); // Custom
+    }
     updateWindowValidation();
     invalidateTrace();
 }

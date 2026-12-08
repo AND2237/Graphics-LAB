@@ -113,6 +113,9 @@ private slots:
     void sutherlandHodgmanPolygonClipping();
     void windowToViewportMapping();
     void clippingWorkspaceIntegration();
+
+    // WP-8.3 P0 Example selectors and presets
+    void examplePresetsIntegration();
 };
 
 void SmokeTest::windowLaunchesWithDashboard()
@@ -1979,6 +1982,248 @@ void SmokeTest::clippingWorkspaceIntegration()
     QVERIFY(ws->hasValidTrace());
     QCOMPARE(stepTable->rowCount(), 3);
     QVERIFY(ws->pointTrace().accepted);
+}
+
+void SmokeTest::examplePresetsIntegration()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    // 1. Rasterization: Line, Circle, Ellipse
+    auto* navRaster = window.findChild<QPushButton*>(QStringLiteral("navBtnRasterization"));
+    QVERIFY(navRaster != nullptr);
+    QTest::mouseClick(navRaster, Qt::LeftButton);
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("rasterizationTabs"));
+    QVERIFY(tabs != nullptr);
+
+    // 1a. Line Drawing: Lecture Example (2, 1) -> (9, 5) for both DDA & Bresenham
+    tabs->setCurrentIndex(0);
+    auto* lineWs = qobject_cast<LineDrawingWorkspace*>(tabs->widget(0));
+    QVERIFY(lineWs != nullptr);
+    auto* lineAlgo = lineWs->findChild<QComboBox*>(QStringLiteral("comboAlgorithm"));
+    auto* lineEx = lineWs->findChild<QComboBox*>(QStringLiteral("comboLineExample"));
+    auto* x0 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinX0"));
+    auto* y0 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinY0"));
+    auto* x1 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinX1"));
+    auto* y1 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinY1"));
+    auto* lineRun = lineWs->findChild<QPushButton*>(QStringLiteral("btnRunAlgorithm"));
+    QVERIFY(lineAlgo && lineEx && x0 && y0 && x1 && y1 && lineRun);
+    QCOMPARE(lineEx->currentIndex(), 0);
+    x0->setValue(0);
+    QCOMPARE(lineEx->currentIndex(), 1); // Custom
+    QVERIFY(!lineWs->hasValidTrace());
+
+    // Select Lecture Example with DDA, verify no auto-run, then run DDA
+    lineAlgo->setCurrentIndex(0); // DDA
+    lineEx->setCurrentIndex(0); // Lecture Example
+    QVERIFY(!lineWs->hasValidTrace());
+    QCOMPARE(lineWs->selectedAlgorithm(), LineAlgorithm::DDA);
+    QCOMPARE(x0->value(), 2);
+    QCOMPARE(y0->value(), 1);
+    QCOMPARE(x1->value(), 9);
+    QCOMPARE(y1->value(), 5);
+    QTest::mouseClick(lineRun, Qt::LeftButton);
+    QVERIFY(lineWs->hasValidTrace());
+    QCOMPARE(lineWs->currentTrace().algorithm, LineAlgorithm::DDA);
+    QCOMPARE(lineWs->currentTrace().start, (Point2i{2, 1}));
+    QCOMPARE(lineWs->currentTrace().end, (Point2i{9, 5}));
+
+    // Switch to Bresenham; loaded Lecture Example parameters remain intact
+    lineAlgo->setCurrentIndex(1); // Bresenham
+    QVERIFY(!lineWs->hasValidTrace());
+    QCOMPARE(lineEx->currentIndex(), 0);
+    QCOMPARE(x0->value(), 2);
+    QCOMPARE(y0->value(), 1);
+    QCOMPARE(x1->value(), 9);
+    QCOMPARE(y1->value(), 5);
+    QTest::mouseClick(lineRun, Qt::LeftButton);
+    QVERIFY(lineWs->hasValidTrace());
+    QCOMPARE(lineWs->currentTrace().algorithm, LineAlgorithm::Bresenham);
+    QCOMPARE(lineWs->currentTrace().start, (Point2i{2, 1}));
+    QCOMPARE(lineWs->currentTrace().end, (Point2i{9, 5}));
+
+    // 1b. Circle Drawing: Lecture (0,0,5), Standard (0,0,8), Off-Center (3,-2,5) across all 5 algos
+    tabs->setCurrentIndex(1);
+    auto* circleWs = qobject_cast<CircleDrawingWorkspace*>(tabs->widget(1));
+    QVERIFY(circleWs != nullptr);
+    auto* circleAlgo = circleWs->findChild<QComboBox*>(QStringLiteral("comboCircleAlgorithm"));
+    auto* circleEx = circleWs->findChild<QComboBox*>(QStringLiteral("comboCircleExample"));
+    auto* cXc = circleWs->findChild<QSpinBox*>(QStringLiteral("spinCircleXc"));
+    auto* cYc = circleWs->findChild<QSpinBox*>(QStringLiteral("spinCircleYc"));
+    auto* cR = circleWs->findChild<QSpinBox*>(QStringLiteral("spinCircleRadius"));
+    auto* circleRun = circleWs->findChild<QPushButton*>(QStringLiteral("btnRunCircleAlgorithm"));
+    QVERIFY(circleAlgo && circleEx && cXc && cYc && cR && circleRun);
+
+    const struct { int idx; int xc; int yc; int r; } circleCases[] = {
+        {0, 0, 0, 5},
+        {2, 3, -2, 5},
+        {1, 0, 0, 8}
+    };
+    for (const auto& c : circleCases) {
+        circleEx->setCurrentIndex(c.idx);
+        QVERIFY(!circleWs->hasValidTrace());
+        QCOMPARE(cXc->value(), c.xc);
+        QCOMPARE(cYc->value(), c.yc);
+        QCOMPARE(cR->value(), c.r);
+    }
+    circleEx->setCurrentIndex(2); // Off-Center Circle (3, -2), r=5
+    for (int a = 0; a < 5; ++a) {
+        circleAlgo->setCurrentIndex(a);
+        QVERIFY(!circleWs->hasValidTrace());
+        QTest::mouseClick(circleRun, Qt::LeftButton);
+        QVERIFY(circleWs->hasValidTrace());
+        QCOMPARE(circleWs->currentTrace().center, (Point2i{3, -2}));
+        QCOMPARE(circleWs->currentTrace().radius, 5);
+    }
+
+    // 1c. Ellipse Drawing: Lecture Midpoint (0,0,6,4) & Standard (0,0,8,5) across all 4 algos
+    tabs->setCurrentIndex(2);
+    auto* ellipseWs = qobject_cast<EllipseDrawingWorkspace*>(tabs->widget(2));
+    QVERIFY(ellipseWs != nullptr);
+    auto* ellAlgo = ellipseWs->findChild<QComboBox*>(QStringLiteral("comboEllipseAlgorithm"));
+    auto* ellEx = ellipseWs->findChild<QComboBox*>(QStringLiteral("comboEllipseExample"));
+    auto* eXc = ellipseWs->findChild<QSpinBox*>(QStringLiteral("spinEllipseXc"));
+    auto* eYc = ellipseWs->findChild<QSpinBox*>(QStringLiteral("spinEllipseYc"));
+    auto* eRx = ellipseWs->findChild<QSpinBox*>(QStringLiteral("spinEllipseRx"));
+    auto* eRy = ellipseWs->findChild<QSpinBox*>(QStringLiteral("spinEllipseRy"));
+    auto* ellRun = ellipseWs->findChild<QPushButton*>(QStringLiteral("btnRunEllipseAlgorithm"));
+    QVERIFY(ellAlgo && ellEx && eXc && eYc && eRx && eRy && ellRun);
+
+    ellEx->setCurrentIndex(0); // Lecture Midpoint Example (0,0,6,4)
+    QVERIFY(!ellipseWs->hasValidTrace());
+    QCOMPARE(eXc->value(), 0);
+    QCOMPARE(eYc->value(), 0);
+    QCOMPARE(eRx->value(), 6);
+    QCOMPARE(eRy->value(), 4);
+    for (int a = 0; a < 4; ++a) {
+        ellAlgo->setCurrentIndex(a);
+        QVERIFY(!ellipseWs->hasValidTrace());
+        QTest::mouseClick(ellRun, Qt::LeftButton);
+        QVERIFY(ellipseWs->hasValidTrace());
+        QCOMPARE(ellipseWs->currentTrace().rx, 6);
+        QCOMPARE(ellipseWs->currentTrace().ry, 4);
+    }
+
+    // 2. Transformations: all 8 presets replace queue cleanly and run accurately
+    auto* navTrans = window.findChild<QPushButton*>(QStringLiteral("navBtnTransformations"));
+    QVERIFY(navTrans != nullptr);
+    QTest::mouseClick(navTrans, Qt::LeftButton);
+    auto* transWs = window.findChild<TransformWorkspace*>(QStringLiteral("transformWorkspace"));
+    QVERIFY(transWs != nullptr);
+    auto* transEx = transWs->findChild<QComboBox*>(QStringLiteral("comboTransformExample"));
+    auto* opList = transWs->operationListWidget();
+    auto* transRun = transWs->findChild<QPushButton*>(QStringLiteral("btnRunTransform"));
+    QVERIFY(transEx && opList && transRun);
+    QCOMPARE(opList->count(), 0);
+
+    const struct {
+        int index;
+        const char* expectedLabel;
+        TransformType type;
+        Matrix3x3 expectedMatrix;
+    } singleTransformCases[] = {
+        {0, "1. Translate (2, 3)", TransformType::Translation, makeTranslationMatrix(2.0, 3.0)},
+        {1, "1. Scale (2, 1.50)", TransformType::Scaling, makeScalingMatrix(2.0, 1.5)},
+        {2, "1. Rotate 90° @ (0, 0)", TransformType::Rotation, makeRotationMatrix(90.0)},
+        {3, "1. Rotate 90° @ (2, -1)", TransformType::Rotation, makePivotRotationMatrix(90.0, {2.0, -1.0})},
+        {4, "1. Reflect (X-axis)", TransformType::Reflection, makeReflectionMatrix(ReflectionAxis::XAxis)},
+        {5, "1. Shear X (1)", TransformType::Shearing, makeHorizontalShearMatrix(1.0)},
+        {6, "1. Shear Y (1)", TransformType::Shearing, makeVerticalShearMatrix(1.0)},
+    };
+
+    for (const auto& tc : singleTransformCases) {
+        transEx->setCurrentIndex(tc.index);
+        QVERIFY(!transWs->hasValidTrace());
+        QCOMPARE(opList->count(), 1);
+        QCOMPARE(opList->item(0)->text(), QString::fromUtf8(tc.expectedLabel));
+
+        QTest::mouseClick(transRun, Qt::LeftButton);
+        QVERIFY(transWs->hasValidTrace());
+        QCOMPARE(transWs->currentTrace().stepCount(), 2);
+        const TransformStep& step = transWs->currentTrace().steps[1];
+        QVERIFY(step.operation.has_value());
+        QCOMPARE(step.operation->type, tc.type);
+        QVERIFY(matrixApproxEqual(step.appliedMatrix, tc.expectedMatrix));
+
+        if (tc.index == 0) {
+            QVERIFY(approxEqual(step.operation->tx, 2.0) && approxEqual(step.operation->ty, 3.0));
+        } else if (tc.index == 1) {
+            QVERIFY(approxEqual(step.operation->sx, 2.0) && approxEqual(step.operation->sy, 1.5));
+        } else if (tc.index == 2) {
+            QVERIFY(approxEqual(step.operation->angleDegrees, 90.0));
+            QVERIFY(pointApproxEqual(step.operation->pivot, {0.0, 0.0}));
+        } else if (tc.index == 3) {
+            QVERIFY(approxEqual(step.operation->angleDegrees, 90.0));
+            QVERIFY(pointApproxEqual(step.operation->pivot, {2.0, -1.0}));
+        } else if (tc.index == 4) {
+            QCOMPARE(step.operation->reflectionAxis, ReflectionAxis::XAxis);
+        } else if (tc.index == 5) {
+            QCOMPARE(step.operation->shearAxis, ShearAxis::Horizontal);
+            QVERIFY(approxEqual(step.operation->shearFactor, 1.0));
+        } else if (tc.index == 6) {
+            QCOMPARE(step.operation->shearAxis, ShearAxis::Vertical);
+            QVERIFY(approxEqual(step.operation->shearFactor, 1.0));
+        }
+    }
+
+    // Composite Transformation: 3 distinct operations replacing previous queue
+    transEx->setCurrentIndex(7);
+    QVERIFY(!transWs->hasValidTrace());
+    QCOMPARE(opList->count(), 3);
+    QCOMPARE(opList->item(0)->text(), QStringLiteral("1. Scale (1.50, 2)"));
+    QCOMPARE(opList->item(1)->text(), QStringLiteral("2. Rotate 90° @ (0, 0)"));
+    QCOMPARE(opList->item(2)->text(), QStringLiteral("3. Translate (3, -1)"));
+    // Switching away and back does not append duplicates
+    transEx->setCurrentIndex(0);
+    QCOMPARE(opList->count(), 1);
+    transEx->setCurrentIndex(7);
+    QCOMPARE(opList->count(), 3);
+    QTest::mouseClick(transRun, Qt::LeftButton);
+    QVERIFY(transWs->hasValidTrace());
+    QCOMPARE(transWs->currentTrace().stepCount(), 4);
+    const Matrix3x3 expectedComposite = multiplyMatrices(
+        makeTranslationMatrix(3.0, -1.0),
+        multiplyMatrices(makeRotationMatrix(90.0), makeScalingMatrix(1.5, 2.0)));
+    QVERIFY(matrixApproxEqual(transWs->currentTrace().steps.back().compositeMatrix, expectedComposite));
+
+    // 3. Clipping: Point Clipping & Line Clipping examples
+    auto* navClip = window.findChild<QPushButton*>(QStringLiteral("navBtnClipping"));
+    QVERIFY(navClip != nullptr);
+    QTest::mouseClick(navClip, Qt::LeftButton);
+    auto* clipWs = window.findChild<ClippingWorkspace*>();
+    QVERIFY(clipWs != nullptr);
+    auto* ptEx = clipWs->findChild<QComboBox*>(QStringLiteral("comboPointClipExample"));
+    auto* lnEx = clipWs->findChild<QComboBox*>(QStringLiteral("comboLineClipExample"));
+    auto* clipLineAlgo = clipWs->findChild<QComboBox*>(QStringLiteral("comboLineClipAlgo"));
+    auto* clipRun = clipWs->findChild<QPushButton*>(QStringLiteral("btnRunClipping"));
+    QVERIFY(ptEx && lnEx && clipLineAlgo && clipRun);
+
+    // Line presets on both Cohen-Sutherland & Liang-Barsky
+    const bool lineAccepted[] = {true, true, false};
+    const int lineOrder[] = {1, 2, 0}; // Trivial Accept, Trivial Reject, Crossing Segment
+    for (int algoIdx = 0; algoIdx < 2; ++algoIdx) {
+        clipLineAlgo->setCurrentIndex(algoIdx);
+        for (int exIdx : lineOrder) {
+            lnEx->setCurrentIndex(exIdx);
+            QVERIFY(!clipWs->hasValidTrace());
+            QTest::mouseClick(clipRun, Qt::LeftButton);
+            QVERIFY(clipWs->hasValidTrace());
+            QCOMPARE(clipWs->lineTrace().accepted, lineAccepted[exIdx]);
+        }
+    }
+
+    // Point presets: Outside, Boundary, Inside (starting from Inside on mode switch)
+    clipWs->setMode(static_cast<int>(ClippingWorkspace::Mode::Point));
+    const bool ptAccepted[] = {true, false, true};
+    const int ptOrder[] = {1, 2, 0};
+    for (int exIdx : ptOrder) {
+        ptEx->setCurrentIndex(exIdx);
+        QVERIFY(!clipWs->hasValidTrace());
+        QTest::mouseClick(clipRun, Qt::LeftButton);
+        QVERIFY(clipWs->hasValidTrace());
+        QCOMPARE(clipWs->pointTrace().accepted, ptAccepted[exIdx]);
+    }
 }
 
 QTEST_MAIN(SmokeTest)

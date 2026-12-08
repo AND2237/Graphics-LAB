@@ -50,6 +50,7 @@ public slots:
 
 private slots:
     void onPresetChanged(int index);
+    void onExampleSelected(int index);
     void onVertexItemChanged(QTableWidgetItem* item);
     void onTransformTypeChanged(int index);
     void onOperationSelectionChanged();
@@ -57,6 +58,9 @@ private slots:
 
 private:
     void loadPresetPolygon(int presetIndex);
+    void applyOperationPreset(int exampleIndex);
+    void applyOperationToBuilder(const TransformOperation& op);
+    void markCustomExample();
     void setPolygonInEditor(const Polygon2d& polygon);
     Polygon2d readPolygonFromEditor(bool* ok = nullptr) const;
     TransformOperation readCurrentOperationInput() const;
@@ -88,6 +92,7 @@ private:
     QPushButton* m_removeVertexBtn = nullptr;
 
     // Operation builder
+    QComboBox* m_exampleCombo = nullptr;
     QComboBox* m_transformTypeCombo = nullptr;
     QStackedWidget* m_paramStack = nullptr;
     QDoubleSpinBox* m_txSpin = nullptr;

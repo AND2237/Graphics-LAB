@@ -30,11 +30,13 @@ public slots:
     void runAlgorithm();
 
 private slots:
+    void onExampleSelected(int index);
     void onInputsModified();
     void onPlaybackStepChanged(int index);
     void onTableSelectionChanged();
 
 private:
+    void applyExamplePreset(int index);
     void updateParametersSummary();
     void populateTable();
     void applyStepToUi(int index);
@@ -49,6 +51,7 @@ private:
     bool m_traceValid = false;
 
     QComboBox* m_algorithmCombo = nullptr;
+    QComboBox* m_exampleCombo = nullptr;
     QSpinBox* m_x0Spin = nullptr;
     QSpinBox* m_y0Spin = nullptr;
     QSpinBox* m_x1Spin = nullptr;

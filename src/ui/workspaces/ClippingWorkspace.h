@@ -62,12 +62,17 @@ public slots:
 private slots:
     void onModeChanged(int index);
     void onLineAlgorithmChanged(int index);
+    void onPointExampleSelected(int index);
+    void onLineExampleSelected(int index);
     void onPolyPresetChanged(int index);
     void onPolyVertexItemChanged(QTableWidgetItem* item);
     void onInputModified();
     void onPlaybackStepChanged(int index);
 
 private:
+    void applyPointExamplePreset(int index);
+    void applyLineExamplePreset(int index);
+    void syncExampleCombosWithWindow();
     void loadPolygonPreset(int presetIndex);
     void setPolygonInEditor(const Polygon2d& polygon);
     Polygon2d readPolygonFromEditor(bool* ok = nullptr) const;
@@ -122,10 +127,12 @@ private:
     QStackedWidget* m_inputStack = nullptr;
 
     // Point inputs
+    QComboBox* m_pointExampleCombo = nullptr;
     QDoubleSpinBox* m_pointXSpin = nullptr;
     QDoubleSpinBox* m_pointYSpin = nullptr;
 
     // Line inputs
+    QComboBox* m_lineExampleCombo = nullptr;
     QDoubleSpinBox* m_lineX1Spin = nullptr;
     QDoubleSpinBox* m_lineY1Spin = nullptr;
     QDoubleSpinBox* m_lineX2Spin = nullptr;

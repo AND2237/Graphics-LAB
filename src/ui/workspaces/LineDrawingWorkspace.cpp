@@ -87,9 +87,10 @@ LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
     controlLayout->setContentsMargins(12, 8, 12, 8);
     controlLayout->setSpacing(6);
 
-    auto* topRow = new QHBoxLayout();
-    topRow->setContentsMargins(0, 0, 0, 0);
-    topRow->setSpacing(8);
+    auto* headerGrid = new QGridLayout();
+    headerGrid->setContentsMargins(0, 0, 0, 0);
+    headerGrid->setHorizontalSpacing(8);
+    headerGrid->setVerticalSpacing(5);
 
     auto* algoLabel = new QLabel(tr("Algorithm:"), controlCard);
     algoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
@@ -98,29 +99,41 @@ LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
     m_algorithmCombo->setObjectName(QStringLiteral("comboAlgorithm"));
     m_algorithmCombo->addItem(tr("DDA"), static_cast<int>(LineAlgorithm::DDA));
     m_algorithmCombo->addItem(tr("Bresenham"), static_cast<int>(LineAlgorithm::Bresenham));
-    m_algorithmCombo->setMinimumWidth(112);
+    m_algorithmCombo->setMinimumWidth(148);
 
-    auto* legendRow = new QHBoxLayout();
+    auto* legendWidget = new QWidget(controlCard);
+    auto* legendRow = new QHBoxLayout(legendWidget);
     legendRow->setContentsMargins(0, 0, 0, 0);
     legendRow->setSpacing(10);
     legendRow->addWidget(createLegendSwatch(
-        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Line"), controlCard));
+        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Line"), legendWidget));
     legendRow->addWidget(createLegendSwatch(
-        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), controlCard));
+        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), legendWidget));
     legendRow->addWidget(createLegendSwatch(
-        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Step"), controlCard));
+        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Step"), legendWidget));
+
+    auto* exampleLabel = new QLabel(tr("Example:"), controlCard);
+    exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+
+    m_exampleCombo = new QComboBox(controlCard);
+    m_exampleCombo->setObjectName(QStringLiteral("comboLineExample"));
+    m_exampleCombo->addItem(tr("Lecture Example"));
+    m_exampleCombo->addItem(tr("Custom"));
+    m_exampleCombo->setCurrentIndex(0);
+    m_exampleCombo->setMinimumWidth(148);
 
     m_runButton = new QPushButton(tr("Run Algorithm"), controlCard);
     m_runButton->setObjectName(QStringLiteral("btnRunAlgorithm"));
     m_runButton->setCursor(Qt::PointingHandCursor);
     m_runButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-    topRow->addWidget(algoLabel);
-    topRow->addWidget(m_algorithmCombo);
-    topRow->addStretch(1);
-    topRow->addLayout(legendRow);
-    topRow->addSpacing(4);
-    topRow->addWidget(m_runButton);
+    headerGrid->addWidget(algoLabel, 0, 0);
+    headerGrid->addWidget(m_algorithmCombo, 0, 1);
+    headerGrid->addWidget(legendWidget, 0, 3, Qt::AlignRight | Qt::AlignVCenter);
+    headerGrid->addWidget(exampleLabel, 1, 0);
+    headerGrid->addWidget(m_exampleCombo, 1, 1);
+    headerGrid->addWidget(m_runButton, 1, 3, Qt::AlignRight | Qt::AlignVCenter);
+    headerGrid->setColumnStretch(2, 1);
 
     auto* inputRow = new QHBoxLayout();
     inputRow->setContentsMargins(0, 0, 0, 0);
@@ -160,7 +173,7 @@ LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
     m_summaryLabel->setWordWrap(true);
     m_summaryLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
 
-    controlLayout->addLayout(topRow);
+    controlLayout->addLayout(headerGrid);
     controlLayout->addLayout(inputRow);
     controlLayout->addWidget(m_summaryLabel);
     rootLayout->addWidget(controlCard);
@@ -279,7 +292,9 @@ LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
 
     connect(m_runButton, &QPushButton::clicked, this, &LineDrawingWorkspace::runAlgorithm);
     connect(m_algorithmCombo, qOverload<int>(&QComboBox::currentIndexChanged),
-            this, &LineDrawingWorkspace::onInputsModified);
+            this, &LineDrawingWorkspace::invalidateTrace);
+    connect(m_exampleCombo, qOverload<int>(&QComboBox::currentIndexChanged),
+            this, &LineDrawingWorkspace::onExampleSelected);
     connect(m_x0Spin, qOverload<int>(&QSpinBox::valueChanged),
             this, &LineDrawingWorkspace::onInputsModified);
     connect(m_y0Spin, qOverload<int>(&QSpinBox::valueChanged),
@@ -358,8 +373,32 @@ void LineDrawingWorkspace::runAlgorithm()
     }
 }
 
+void LineDrawingWorkspace::applyExamplePreset(int index)
+{
+    if (index == 0) {
+        const QSignalBlocker bx0(m_x0Spin);
+        const QSignalBlocker by0(m_y0Spin);
+        const QSignalBlocker bx1(m_x1Spin);
+        const QSignalBlocker by1(m_y1Spin);
+        m_x0Spin->setValue(2);
+        m_y0Spin->setValue(1);
+        m_x1Spin->setValue(9);
+        m_y1Spin->setValue(5);
+    }
+}
+
+void LineDrawingWorkspace::onExampleSelected(int index)
+{
+    applyExamplePreset(index);
+    invalidateTrace();
+}
+
 void LineDrawingWorkspace::onInputsModified()
 {
+    if (m_exampleCombo && m_exampleCombo->currentIndex() != 1) {
+        const QSignalBlocker blocker(m_exampleCombo);
+        m_exampleCombo->setCurrentIndex(1); // Custom
+    }
     invalidateTrace();
 }
 
