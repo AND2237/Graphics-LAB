@@ -12,8 +12,12 @@ class PlaybackBar;
 class QComboBox;
 class QDoubleSpinBox;
 class QFrame;
+class QGridLayout;
 class QLabel;
 class QPushButton;
+class QResizeEvent;
+class QScrollArea;
+class QShowEvent;
 class QStackedWidget;
 class QTableWidget;
 class QTableWidgetItem;
@@ -86,6 +90,13 @@ private:
     QString formatPolygonCaseName(PolygonClipCase clipCase) const;
     QString formatNum(double value) const;
     Rect2d computeWorldBounds() const;
+    void updateResponsiveLayout();
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+
+private:
 
     Mode m_mode = Mode::Line;
     bool m_traceValid = false;
@@ -137,7 +148,12 @@ private:
 
     QPushButton* m_runBtn = nullptr;
 
-    // Canvas + Playback
+    // Canvas + Playback + Right inspector layout
+    QScrollArea* m_rightScroll = nullptr;
+    QGridLayout* m_rightGrid = nullptr;
+    QFrame* m_canvasCard = nullptr;
+    QWidget* m_rightPanel = nullptr;
+    bool m_compactLayout = false;
     CanvasWidget* m_canvas = nullptr;
     PlaybackBar* m_playbackBar = nullptr;
     QWidget* m_legendViewportSwatch = nullptr;

@@ -26,8 +26,8 @@ DashboardPage::DashboardPage(QWidget* parent)
     container->setObjectName(QStringLiteral("dashboardContainer"));
 
     auto* mainLayout = new QVBoxLayout(container);
-    mainLayout->setContentsMargins(28, 24, 28, 28);
-    mainLayout->setSpacing(22);
+    mainLayout->setContentsMargins(22, 20, 22, 24);
+    mainLayout->setSpacing(18);
 
     // Hero / Introduction card
     auto* heroCard = new QFrame(container);
@@ -68,8 +68,8 @@ DashboardPage::DashboardPage(QWidget* parent)
     // Three laboratory cards
     auto* cardsGrid = new QGridLayout();
     cardsGrid->setContentsMargins(0, 0, 0, 0);
-    cardsGrid->setHorizontalSpacing(16);
-    cardsGrid->setVerticalSpacing(16);
+    cardsGrid->setHorizontalSpacing(12);
+    cardsGrid->setVerticalSpacing(12);
 
     QPushButton* rasterButton = nullptr;
     QWidget* rasterCard = createLabCard(
@@ -160,10 +160,10 @@ QWidget* DashboardPage::createLabCard(const QString& tag,
 {
     auto* card = new QFrame(this);
     card->setObjectName(QStringLiteral("labCard"));
-    card->setMinimumWidth(200);
+    card->setMinimumWidth(176);
 
     auto* layout = new QVBoxLayout(card);
-    layout->setContentsMargins(20, 18, 20, 18);
+    layout->setContentsMargins(14, 16, 14, 16);
     layout->setSpacing(10);
 
     auto* tagLabel = new QLabel(tag, card);

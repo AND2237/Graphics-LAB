@@ -188,7 +188,7 @@ QWidget* MainWindow::createSidebar()
 {
     auto* sidebar = new QFrame(this);
     sidebar->setObjectName(QStringLiteral("sidebar"));
-    sidebar->setFixedWidth(240);
+    sidebar->setFixedWidth(216);
 
     auto* layout = new QVBoxLayout(sidebar);
     layout->setContentsMargins(14, 18, 14, 16);
@@ -451,7 +451,7 @@ void MainWindow::applyStyleSheet()
             color: #FFFFFF;
             border: none;
             border-radius: 6px;
-            padding: 9px 14px;
+            padding: 8px 10px;
             font-size: 12px;
             font-weight: 600;
         }
@@ -526,10 +526,20 @@ void MainWindow::applyStyleSheet()
         QWidget#lineDrawingWorkspace,
         QWidget#circleDrawingWorkspace,
         QWidget#ellipseDrawingWorkspace,
+        QWidget#rasterScrollContainer,
         QWidget#transformWorkspace,
         QWidget#transformLeftContainer,
-        QScrollArea#transformLeftScroll {
+        QWidget#transformRightContainer,
+        QScrollArea#transformLeftScroll,
+        QScrollArea#transformRightScroll,
+        QScrollArea#rasterScrollArea {
             background-color: #F4F6F9;
+        }
+
+        QScrollArea#rasterScrollArea > QWidget#qt_scrollarea_viewport,
+        QScrollArea#transformRightScroll > QWidget#qt_scrollarea_viewport {
+            background-color: #F4F6F9;
+            border: none;
         }
 
         QTabWidget#rasterizationTabs::pane {
@@ -600,7 +610,10 @@ void MainWindow::applyStyleSheet()
 
         QWidget#clippingWorkspace QScrollArea#clipLeftScroll,
         QWidget#clippingWorkspace QScrollArea#clipLeftScroll > QWidget#qt_scrollarea_viewport,
-        QWidget#clippingWorkspace QWidget#clipLeftContainer {
+        QWidget#clippingWorkspace QWidget#clipLeftContainer,
+        QWidget#clippingWorkspace QScrollArea#clipRightScroll,
+        QWidget#clippingWorkspace QScrollArea#clipRightScroll > QWidget#qt_scrollarea_viewport,
+        QWidget#clippingWorkspace QWidget#clipRightContainer {
             background-color: #F4F7FA;
             border: none;
         }
@@ -804,7 +817,7 @@ void MainWindow::applyStyleSheet()
             color: #0F2338;
             border: 1px solid #C6DCE2;
             border-radius: 5px;
-            padding: 6px 12px;
+            padding: 6px 7px;
             font-size: 12px;
             font-weight: 600;
         }

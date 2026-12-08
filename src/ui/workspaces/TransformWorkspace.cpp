@@ -14,7 +14,9 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
+#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QTableWidget>
@@ -90,7 +92,7 @@ QFrame* createMatrixBox(const QString& title, std::array<QLabel*, 9>& outCells, 
             auto* cell = new QLabel(QStringLiteral("0"), box);
             cell->setObjectName(QStringLiteral("matrixCellLabel"));
             cell->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            cell->setMinimumWidth(26);
+            cell->setMinimumWidth(24);
             grid->addWidget(cell, r, c);
             outCells[static_cast<std::size_t>(r * 3 + c)] = cell;
         }
@@ -111,15 +113,15 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     setObjectName(QStringLiteral("transformWorkspace"));
 
     auto* rootLayout = new QHBoxLayout(this);
-    rootLayout->setContentsMargins(16, 14, 16, 14);
-    rootLayout->setSpacing(12);
+    rootLayout->setContentsMargins(12, 12, 12, 12);
+    rootLayout->setSpacing(10);
 
     // Left panel: scrollable Shape Editor + Operation Sequence Builder
     auto* leftScroll = new QScrollArea(this);
     leftScroll->setObjectName(QStringLiteral("transformLeftScroll"));
     leftScroll->setWidgetResizable(true);
     leftScroll->setFrameShape(QFrame::NoFrame);
-    leftScroll->setFixedWidth(274);
+    leftScroll->setFixedWidth(256);
 
     auto* leftContainer = new QWidget(leftScroll);
     leftContainer->setObjectName(QStringLiteral("transformLeftContainer"));
@@ -165,8 +167,8 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     m_vertexEditorTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_vertexEditorTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_vertexEditorTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-    m_vertexEditorTable->setMinimumHeight(94);
-    m_vertexEditorTable->setMaximumHeight(112);
+    m_vertexEditorTable->setMinimumHeight(138);
+    m_vertexEditorTable->setMaximumHeight(168);
     shapeLayout->addWidget(m_vertexEditorTable);
 
     auto* vertexBtnRow = new QHBoxLayout();
@@ -376,50 +378,63 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     leftScroll->setWidget(leftContainer);
     rootLayout->addWidget(leftScroll);
 
+    // Responsive right area: Canvas + PlaybackBar and Matrices + Vertex Table
+    m_rightScroll = new QScrollArea(this);
+    m_rightScroll->setObjectName(QStringLiteral("transformRightScroll"));
+    m_rightScroll->setWidgetResizable(true);
+    m_rightScroll->setFrameShape(QFrame::NoFrame);
+
+    auto* rightContainer = new QWidget(m_rightScroll);
+    rightContainer->setObjectName(QStringLiteral("transformRightContainer"));
+    m_rightGrid = new QGridLayout(rightContainer);
+    m_rightGrid->setContentsMargins(0, 0, 2, 0);
+    m_rightGrid->setHorizontalSpacing(10);
+    m_rightGrid->setVerticalSpacing(10);
+
     // Center pane: Canvas + Legend + PlaybackBar
-    auto* canvasCard = new QFrame(this);
-    canvasCard->setObjectName(QStringLiteral("demoCanvasCard"));
-    canvasCard->setMinimumWidth(280);
-    auto* canvasLayout = new QVBoxLayout(canvasCard);
+    m_canvasCard = new QFrame(rightContainer);
+    m_canvasCard->setObjectName(QStringLiteral("demoCanvasCard"));
+    m_canvasCard->setMinimumWidth(260);
+    m_canvasCard->setMinimumHeight(310);
+    auto* canvasLayout = new QVBoxLayout(m_canvasCard);
     canvasLayout->setContentsMargins(12, 10, 12, 12);
     canvasLayout->setSpacing(8);
 
     auto* legendRow = new QHBoxLayout();
     legendRow->setContentsMargins(0, 0, 0, 0);
-    legendRow->setSpacing(12);
+    legendRow->setSpacing(10);
     legendRow->addWidget(createTransformLegendSwatch(
-        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Original Polygon"), canvasCard));
+        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Original Polygon"), m_canvasCard));
     legendRow->addWidget(createTransformLegendSwatch(
-        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Transformed Polygon"), canvasCard));
+        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Transformed Polygon"), m_canvasCard));
     legendRow->addStretch(1);
     canvasLayout->addLayout(legendRow);
 
-    m_summaryLabel = new QLabel(canvasCard);
+    m_summaryLabel = new QLabel(m_canvasCard);
     m_summaryLabel->setObjectName(QStringLiteral("lblTraceSummary"));
     m_summaryLabel->setWordWrap(true);
     canvasLayout->addWidget(m_summaryLabel);
 
-    m_canvas = new CanvasWidget(canvasCard);
+    m_canvas = new CanvasWidget(m_canvasCard);
     canvasLayout->addWidget(m_canvas, 1);
 
-    auto* divider = new QFrame(canvasCard);
+    auto* divider = new QFrame(m_canvasCard);
     divider->setObjectName(QStringLiteral("cardDivider"));
     divider->setFrameShape(QFrame::HLine);
     canvasLayout->addWidget(divider);
 
-    m_playbackBar = new PlaybackBar(canvasCard);
+    m_playbackBar = new PlaybackBar(m_canvasCard);
     canvasLayout->addWidget(m_playbackBar);
 
-    rootLayout->addWidget(canvasCard, 1);
-
     // Right pane: Matrices + Step Details + Vertex Coordinate Table
-    auto* rightCol = new QVBoxLayout();
+    m_rightPanel = new QWidget(rightContainer);
+    m_rightPanel->setMinimumWidth(286);
+    auto* rightCol = new QVBoxLayout(m_rightPanel);
     rightCol->setContentsMargins(0, 0, 0, 0);
     rightCol->setSpacing(10);
 
-    auto* detailsCard = new QFrame(this);
+    auto* detailsCard = new QFrame(m_rightPanel);
     detailsCard->setObjectName(QStringLiteral("transformDetailsCard"));
-    detailsCard->setMinimumWidth(295);
     auto* detailsLayout = new QVBoxLayout(detailsCard);
     detailsLayout->setContentsMargins(12, 10, 12, 10);
     detailsLayout->setSpacing(8);
@@ -467,9 +482,8 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
 
     rightCol->addWidget(detailsCard);
 
-    auto* traceCard = new QFrame(this);
+    auto* traceCard = new QFrame(m_rightPanel);
     traceCard->setObjectName(QStringLiteral("vertexTraceCard"));
-    traceCard->setMinimumWidth(295);
     auto* traceLayout = new QVBoxLayout(traceCard);
     traceLayout->setContentsMargins(12, 10, 12, 10);
     traceLayout->setSpacing(8);
@@ -490,6 +504,9 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     m_coordTraceTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_coordTraceTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_coordTraceTable->setAlternatingRowColors(true);
+    m_coordTraceTable->setWordWrap(false);
+    m_coordTraceTable->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_coordTraceTable->setMinimumHeight(140);
     m_coordTraceTable->verticalHeader()->setVisible(false);
     m_coordTraceTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_coordTraceTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
@@ -497,7 +514,15 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     traceLayout->addWidget(m_coordTraceTable, 1);
 
     rightCol->addWidget(traceCard, 1);
-    rootLayout->addLayout(rightCol, 1);
+
+    m_rightGrid->addWidget(m_canvasCard, 0, 0);
+    m_rightGrid->addWidget(m_rightPanel, 0, 1);
+    m_rightGrid->setColumnStretch(0, 1);
+    m_rightGrid->setColumnStretch(1, 1);
+    m_rightGrid->setRowStretch(0, 1);
+
+    m_rightScroll->setWidget(rightContainer);
+    rootLayout->addWidget(m_rightScroll, 1);
 
     // Signal wiring
     connect(m_presetCombo, qOverload<int>(&QComboBox::currentIndexChanged),
@@ -1080,4 +1105,53 @@ Rect2d TransformWorkspace::computeWorldBounds(const TransformTrace& trace) const
     }
 
     return Rect2d{minX, minY, maxX, maxY};
+}
+
+void TransformWorkspace::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    updateResponsiveLayout();
+}
+
+void TransformWorkspace::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    updateResponsiveLayout();
+}
+
+void TransformWorkspace::updateResponsiveLayout()
+{
+    if (!m_rightGrid || !m_canvasCard || !m_rightPanel) {
+        return;
+    }
+
+    const int availRightWidth = width() - 256 - 34;
+    if (availRightWidth <= 0) {
+        return;
+    }
+
+    const bool wantCompact = (availRightWidth < 580);
+    if (wantCompact == m_compactLayout) {
+        return;
+    }
+    m_compactLayout = wantCompact;
+
+    m_rightGrid->removeWidget(m_canvasCard);
+    m_rightGrid->removeWidget(m_rightPanel);
+
+    if (m_compactLayout) {
+        m_rightGrid->addWidget(m_canvasCard, 0, 0);
+        m_rightGrid->addWidget(m_rightPanel, 1, 0);
+        m_rightGrid->setColumnStretch(0, 1);
+        m_rightGrid->setColumnStretch(1, 0);
+        m_rightGrid->setRowStretch(0, 0);
+        m_rightGrid->setRowStretch(1, 1);
+    } else {
+        m_rightGrid->addWidget(m_canvasCard, 0, 0);
+        m_rightGrid->addWidget(m_rightPanel, 0, 1);
+        m_rightGrid->setColumnStretch(0, 1);
+        m_rightGrid->setColumnStretch(1, 1);
+        m_rightGrid->setRowStretch(0, 1);
+        m_rightGrid->setRowStretch(1, 0);
+    }
 }

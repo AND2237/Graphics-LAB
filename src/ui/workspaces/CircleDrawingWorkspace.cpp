@@ -13,6 +13,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -54,7 +55,7 @@ QSpinBox* createCircleSpinBox(int minVal, int maxVal, int defaultVal, const QStr
     spin->setObjectName(objectName);
     spin->setRange(minVal, maxVal);
     spin->setValue(defaultVal);
-    spin->setMinimumWidth(58);
+    spin->setMinimumWidth(54);
     return spin;
 }
 
@@ -65,20 +66,31 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
 {
     setObjectName(QStringLiteral("circleDrawingWorkspace"));
 
-    auto* rootLayout = new QVBoxLayout(this);
-    rootLayout->setContentsMargins(20, 14, 20, 16);
-    rootLayout->setSpacing(12);
+    auto* outerLayout = new QVBoxLayout(this);
+    outerLayout->setContentsMargins(0, 0, 0, 0);
+    outerLayout->setSpacing(0);
+
+    auto* scrollArea = new QScrollArea(this);
+    scrollArea->setObjectName(QStringLiteral("rasterScrollArea"));
+    scrollArea->setWidgetResizable(true);
+    scrollArea->setFrameShape(QFrame::NoFrame);
+
+    auto* container = new QWidget(scrollArea);
+    container->setObjectName(QStringLiteral("rasterScrollContainer"));
+    auto* rootLayout = new QVBoxLayout(container);
+    rootLayout->setContentsMargins(14, 8, 14, 10);
+    rootLayout->setSpacing(8);
 
     // Top control & mathematical summary card
-    auto* controlCard = new QFrame(this);
+    auto* controlCard = new QFrame(container);
     controlCard->setObjectName(QStringLiteral("circleControlCard"));
     auto* controlLayout = new QVBoxLayout(controlCard);
-    controlLayout->setContentsMargins(16, 12, 16, 12);
-    controlLayout->setSpacing(10);
+    controlLayout->setContentsMargins(12, 8, 12, 8);
+    controlLayout->setSpacing(6);
 
-    auto* inputRow = new QHBoxLayout();
-    inputRow->setContentsMargins(0, 0, 0, 0);
-    inputRow->setSpacing(8);
+    auto* topRow = new QHBoxLayout();
+    topRow->setContentsMargins(0, 0, 0, 0);
+    topRow->setSpacing(8);
 
     auto* algoLabel = new QLabel(tr("Algorithm:"), controlCard);
     algoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
@@ -91,7 +103,34 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     m_algorithmCombo->addItem(tr("Midpoint"), static_cast<int>(CircleAlgorithm::Midpoint));
     m_algorithmCombo->addItem(tr("Bresenham"), static_cast<int>(CircleAlgorithm::Bresenham));
     m_algorithmCombo->setCurrentIndex(3); // Default to Midpoint r=8 lecture example
-    m_algorithmCombo->setMinimumWidth(138);
+    m_algorithmCombo->setMinimumWidth(134);
+
+    auto* legendRow = new QHBoxLayout();
+    legendRow->setContentsMargins(0, 0, 0, 0);
+    legendRow->setSpacing(10);
+    legendRow->addWidget(createCircleLegendSwatch(
+        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Circle"), controlCard));
+    legendRow->addWidget(createCircleLegendSwatch(
+        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), controlCard));
+    legendRow->addWidget(createCircleLegendSwatch(
+        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Group"), controlCard));
+
+    m_runButton = new QPushButton(tr("Run Algorithm"), controlCard);
+    m_runButton->setObjectName(QStringLiteral("btnRunCircleAlgorithm"));
+    m_runButton->setProperty("runAction", true);
+    m_runButton->setCursor(Qt::PointingHandCursor);
+    m_runButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+
+    topRow->addWidget(algoLabel);
+    topRow->addWidget(m_algorithmCombo);
+    topRow->addStretch(1);
+    topRow->addLayout(legendRow);
+    topRow->addSpacing(4);
+    topRow->addWidget(m_runButton);
+
+    auto* inputRow = new QHBoxLayout();
+    inputRow->setContentsMargins(0, 0, 0, 0);
+    inputRow->setSpacing(6);
 
     auto* xcLabel = new QLabel(tr("Xc:"), controlCard);
     xcLabel->setObjectName(QStringLiteral("inputFieldLabel"));
@@ -115,63 +154,42 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     m_deltaThetaSpin->setSingleStep(1.0);
     m_deltaThetaSpin->setValue(5.0);
     m_deltaThetaSpin->setSuffix(QStringLiteral("°"));
-    m_deltaThetaSpin->setMinimumWidth(68);
+    m_deltaThetaSpin->setMinimumWidth(64);
 
-    m_runButton = new QPushButton(tr("Run Algorithm"), controlCard);
-    m_runButton->setObjectName(QStringLiteral("btnRunCircleAlgorithm"));
-    m_runButton->setProperty("runAction", true);
-    m_runButton->setCursor(Qt::PointingHandCursor);
-
-    inputRow->addWidget(algoLabel);
-    inputRow->addWidget(m_algorithmCombo);
-    inputRow->addSpacing(4);
     inputRow->addWidget(xcLabel);
     inputRow->addWidget(m_xcSpin);
+    inputRow->addSpacing(4);
     inputRow->addWidget(ycLabel);
     inputRow->addWidget(m_ycSpin);
+    inputRow->addSpacing(6);
     inputRow->addWidget(rLabel);
     inputRow->addWidget(m_radiusSpin);
+    inputRow->addSpacing(8);
     inputRow->addWidget(m_deltaThetaLabel);
     inputRow->addWidget(m_deltaThetaSpin);
     inputRow->addStretch(1);
-    inputRow->addWidget(m_runButton);
-
-    auto* metaRow = new QHBoxLayout();
-    metaRow->setContentsMargins(0, 0, 0, 0);
-    metaRow->setSpacing(12);
 
     m_summaryLabel = new QLabel(controlCard);
     m_summaryLabel->setObjectName(QStringLiteral("lblTraceSummary"));
     m_summaryLabel->setWordWrap(true);
+    m_summaryLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
 
-    auto* legendRow = new QHBoxLayout();
-    legendRow->setContentsMargins(0, 0, 0, 0);
-    legendRow->setSpacing(12);
-    legendRow->addWidget(createCircleLegendSwatch(
-        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Circle"), controlCard));
-    legendRow->addWidget(createCircleLegendSwatch(
-        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), controlCard));
-    legendRow->addWidget(createCircleLegendSwatch(
-        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Group"), controlCard));
-
-    metaRow->addWidget(m_summaryLabel, 1);
-    metaRow->addLayout(legendRow);
-
+    controlLayout->addLayout(topRow);
     controlLayout->addLayout(inputRow);
-    controlLayout->addLayout(metaRow);
+    controlLayout->addWidget(m_summaryLabel);
     rootLayout->addWidget(controlCard);
 
     // Workspace body: Canvas + PlaybackBar (left), Step Details + Calculation Table (right)
     auto* bodyLayout = new QHBoxLayout();
     bodyLayout->setContentsMargins(0, 0, 0, 0);
-    bodyLayout->setSpacing(14);
+    bodyLayout->setSpacing(12);
 
-    auto* canvasCard = new QFrame(this);
+    auto* canvasCard = new QFrame(container);
     canvasCard->setObjectName(QStringLiteral("demoCanvasCard"));
-    canvasCard->setMinimumWidth(300);
+    canvasCard->setMinimumWidth(260);
     auto* canvasLayout = new QVBoxLayout(canvasCard);
     canvasLayout->setContentsMargins(12, 12, 12, 12);
-    canvasLayout->setSpacing(10);
+    canvasLayout->setSpacing(8);
 
     m_canvas = new CanvasWidget(canvasCard);
     canvasLayout->addWidget(m_canvas, 1);
@@ -188,14 +206,14 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
 
     auto* sideCol = new QVBoxLayout();
     sideCol->setContentsMargins(0, 0, 0, 0);
-    sideCol->setSpacing(12);
+    sideCol->setSpacing(10);
 
-    auto* infoCard = new QFrame(this);
+    auto* infoCard = new QFrame(container);
     infoCard->setObjectName(QStringLiteral("stepInfoCard"));
-    infoCard->setMinimumWidth(290);
+    infoCard->setMinimumWidth(280);
     auto* infoLayout = new QVBoxLayout(infoCard);
-    infoLayout->setContentsMargins(14, 12, 14, 12);
-    infoLayout->setSpacing(8);
+    infoLayout->setContentsMargins(12, 8, 12, 8);
+    infoLayout->setSpacing(5);
 
     auto* infoHeading = new QLabel(tr("Current Step Details"), infoCard);
     infoHeading->setObjectName(QStringLiteral("panelHeading"));
@@ -204,7 +222,7 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     auto* infoGrid = new QGridLayout();
     infoGrid->setContentsMargins(0, 0, 0, 0);
     infoGrid->setHorizontalSpacing(10);
-    infoGrid->setVerticalSpacing(5);
+    infoGrid->setVerticalSpacing(2);
 
     auto addInfoRow = [infoGrid, infoCard](int row, const QString& keyText, QLabel** outVal, const QString& objName) {
         auto* keyLbl = new QLabel(keyText, infoCard);
@@ -232,12 +250,12 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     infoLayout->addWidget(m_explanationValue);
     sideCol->addWidget(infoCard);
 
-    auto* tableCard = new QFrame(this);
+    auto* tableCard = new QFrame(container);
     tableCard->setObjectName(QStringLiteral("stepTableCard"));
-    tableCard->setMinimumWidth(290);
+    tableCard->setMinimumWidth(280);
     auto* tableLayout = new QVBoxLayout(tableCard);
-    tableLayout->setContentsMargins(14, 12, 14, 12);
-    tableLayout->setSpacing(8);
+    tableLayout->setContentsMargins(12, 8, 12, 8);
+    tableLayout->setSpacing(5);
 
     auto* tableHeading = new QLabel(tr("Step Calculation Table"), tableCard);
     tableHeading->setObjectName(QStringLiteral("panelHeading"));
@@ -259,20 +277,20 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     m_stepTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_stepTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_stepTable->setAlternatingRowColors(true);
+    m_stepTable->setWordWrap(false);
+    m_stepTable->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_stepTable->setMinimumHeight(128);
     m_stepTable->verticalHeader()->setVisible(false);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::ResizeToContents);
+    m_stepTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_stepTable->horizontalHeader()->setStretchLastSection(true);
     tableLayout->addWidget(m_stepTable, 1);
 
     sideCol->addWidget(tableCard, 1);
     bodyLayout->addLayout(sideCol, 6);
 
     rootLayout->addLayout(bodyLayout, 1);
+    scrollArea->setWidget(container);
+    outerLayout->addWidget(scrollArea);
 
     connect(m_runButton, &QPushButton::clicked, this, &CircleDrawingWorkspace::runAlgorithm);
     connect(m_algorithmCombo, qOverload<int>(&QComboBox::currentIndexChanged),

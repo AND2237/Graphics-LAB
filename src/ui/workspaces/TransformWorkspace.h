@@ -12,9 +12,14 @@ class CanvasWidget;
 class PlaybackBar;
 class QComboBox;
 class QDoubleSpinBox;
+class QFrame;
+class QGridLayout;
 class QLabel;
 class QListWidget;
 class QPushButton;
+class QResizeEvent;
+class QScrollArea;
+class QShowEvent;
 class QStackedWidget;
 class QTableWidget;
 class QTableWidgetItem;
@@ -64,6 +69,13 @@ private:
     void updateMatrixGrid(const std::array<QLabel*, 9>& cells, const Matrix3x3& matrix);
     QString buildStepExplanation(const TransformStep& step) const;
     Rect2d computeWorldBounds(const TransformTrace& trace) const;
+    void updateResponsiveLayout();
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+
+private:
 
     std::vector<TransformOperation> m_operations;
     TransformTrace m_trace;
@@ -97,6 +109,11 @@ private:
     QPushButton* m_runBtn = nullptr;
 
     // Visualization & inspection
+    QScrollArea* m_rightScroll = nullptr;
+    QGridLayout* m_rightGrid = nullptr;
+    QFrame* m_canvasCard = nullptr;
+    QWidget* m_rightPanel = nullptr;
+    bool m_compactLayout = false;
     CanvasWidget* m_canvas = nullptr;
     PlaybackBar* m_playbackBar = nullptr;
     QLabel* m_summaryLabel = nullptr;

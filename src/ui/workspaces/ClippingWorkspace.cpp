@@ -13,7 +13,9 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
+#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QTableWidget>
@@ -65,7 +67,7 @@ QDoubleSpinBox* createCoordSpin(double minVal,
     spin->setDecimals(2);
     spin->setSingleStep(stepVal);
     spin->setValue(defaultVal);
-    spin->setMinimumWidth(72);
+    spin->setMinimumWidth(60);
     return spin;
 }
 
@@ -138,15 +140,15 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     setObjectName(QStringLiteral("clippingWorkspace"));
 
     auto* rootLayout = new QHBoxLayout(this);
-    rootLayout->setContentsMargins(16, 14, 16, 14);
-    rootLayout->setSpacing(12);
+    rootLayout->setContentsMargins(12, 12, 12, 12);
+    rootLayout->setSpacing(10);
 
     // Left panel: scrollable controls
     auto* leftScroll = new QScrollArea(this);
     leftScroll->setObjectName(QStringLiteral("clipLeftScroll"));
     leftScroll->setWidgetResizable(true);
     leftScroll->setFrameShape(QFrame::NoFrame);
-    leftScroll->setFixedWidth(292);
+    leftScroll->setFixedWidth(252);
 
     auto* leftContainer = new QWidget(leftScroll);
     leftContainer->setObjectName(QStringLiteral("clipLeftContainer"));
@@ -344,8 +346,8 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     m_polyVertexTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_polyVertexTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_polyVertexTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-    m_polyVertexTable->setMinimumHeight(94);
-    m_polyVertexTable->setMaximumHeight(112);
+    m_polyVertexTable->setMinimumHeight(138);
+    m_polyVertexTable->setMaximumHeight(168);
     polyLayout->addWidget(m_polyVertexTable);
 
     auto* polyBtnRow = new QHBoxLayout();
@@ -442,57 +444,71 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     leftScroll->setWidget(leftContainer);
     rootLayout->addWidget(leftScroll);
 
+    // Responsive right area: Canvas + PlaybackBar and Math Details + Tables
+    m_rightScroll = new QScrollArea(this);
+    m_rightScroll->setObjectName(QStringLiteral("clipRightScroll"));
+    m_rightScroll->setWidgetResizable(true);
+    m_rightScroll->setFrameShape(QFrame::NoFrame);
+
+    auto* rightContainer = new QWidget(m_rightScroll);
+    rightContainer->setObjectName(QStringLiteral("clipRightContainer"));
+    m_rightGrid = new QGridLayout(rightContainer);
+    m_rightGrid->setContentsMargins(0, 0, 2, 0);
+    m_rightGrid->setHorizontalSpacing(10);
+    m_rightGrid->setVerticalSpacing(10);
+
     // Center: Canvas + PlaybackBar
-    auto* canvasCard = new QFrame(this);
-    canvasCard->setObjectName(QStringLiteral("demoCanvasCard"));
-    auto* canvasLayout = new QVBoxLayout(canvasCard);
-    canvasLayout->setContentsMargins(14, 12, 14, 12);
-    canvasLayout->setSpacing(10);
+    m_canvasCard = new QFrame(rightContainer);
+    m_canvasCard->setObjectName(QStringLiteral("demoCanvasCard"));
+    m_canvasCard->setMinimumWidth(260);
+    m_canvasCard->setMinimumHeight(310);
+    auto* canvasLayout = new QVBoxLayout(m_canvasCard);
+    canvasLayout->setContentsMargins(12, 10, 12, 12);
+    canvasLayout->setSpacing(8);
 
     auto* canvasHeader = new QVBoxLayout();
     canvasHeader->setContentsMargins(0, 0, 0, 0);
     canvasHeader->setSpacing(4);
 
-    auto* canvasTitle = new QLabel(tr("Clipping & Viewing Canvas"), canvasCard);
+    auto* canvasTitle = new QLabel(tr("Clipping & Viewing Canvas"), m_canvasCard);
     canvasTitle->setObjectName(QStringLiteral("panelHeading"));
 
     auto* legendRow = new QHBoxLayout();
-    legendRow->setSpacing(7);
+    legendRow->setSpacing(6);
     legendRow->addWidget(createClipLegendSwatch(
-        QStringLiteral("#E2E8F0"), QStringLiteral("#1E293B"), tr("Window"), canvasCard));
+        QStringLiteral("#E2E8F0"), QStringLiteral("#1E293B"), tr("Window"), m_canvasCard));
     legendRow->addWidget(createClipLegendSwatch(
-        QStringLiteral("#93C5FD"), QStringLiteral("#2563EB"), tr("Original"), canvasCard));
+        QStringLiteral("#93C5FD"), QStringLiteral("#2563EB"), tr("Original"), m_canvasCard));
     legendRow->addWidget(createClipLegendSwatch(
-        QStringLiteral("#5EEAD4"), QStringLiteral("#0F766E"), tr("Result"), canvasCard));
+        QStringLiteral("#5EEAD4"), QStringLiteral("#0F766E"), tr("Result"), m_canvasCard));
     m_legendViewportSwatch = createClipLegendSwatch(
-        QStringLiteral("#DDD6FE"), QStringLiteral("#7C3AED"), tr("Viewport"), canvasCard);
+        QStringLiteral("#DDD6FE"), QStringLiteral("#7C3AED"), tr("Viewport"), m_canvasCard);
     legendRow->addWidget(m_legendViewportSwatch);
     m_legendIntersectionSwatch = createClipLegendSwatch(
-        QStringLiteral("#FCD34D"), QStringLiteral("#D97706"), tr("Intersect"), canvasCard);
+        QStringLiteral("#FCD34D"), QStringLiteral("#D97706"), tr("Intersect"), m_canvasCard);
     legendRow->addWidget(m_legendIntersectionSwatch);
     legendRow->addStretch(1);
 
     canvasHeader->addWidget(canvasTitle);
     canvasHeader->addLayout(legendRow);
 
-    m_canvas = new CanvasWidget(canvasCard);
+    m_canvas = new CanvasWidget(m_canvasCard);
     m_canvas->setObjectName(QStringLiteral("clippingCanvas"));
 
-    m_playbackBar = new PlaybackBar(canvasCard);
+    m_playbackBar = new PlaybackBar(m_canvasCard);
 
     canvasLayout->addLayout(canvasHeader);
     canvasLayout->addWidget(m_canvas, 1);
     canvasLayout->addWidget(m_playbackBar);
-    rootLayout->addWidget(canvasCard, 1);
 
     // Right: Math Details + Step Explanation + Tables
-    auto* rightPanel = new QWidget(this);
-    rightPanel->setFixedWidth(308);
-    auto* rightLayout = new QVBoxLayout(rightPanel);
+    m_rightPanel = new QWidget(rightContainer);
+    m_rightPanel->setMinimumWidth(286);
+    auto* rightLayout = new QVBoxLayout(m_rightPanel);
     rightLayout->setContentsMargins(0, 0, 0, 0);
     rightLayout->setSpacing(8);
 
-    auto* infoCard = new QFrame(rightPanel);
+    auto* infoCard = new QFrame(m_rightPanel);
     infoCard->setObjectName(QStringLiteral("clipInfoCard"));
     auto* infoLayout = new QVBoxLayout(infoCard);
     infoLayout->setContentsMargins(12, 10, 12, 10);
@@ -529,10 +545,10 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
 
     rightLayout->addWidget(infoCard);
 
-    auto* tableCard = new QFrame(rightPanel);
+    auto* tableCard = new QFrame(m_rightPanel);
     tableCard->setObjectName(QStringLiteral("clipTableCard"));
     auto* tableLayout = new QVBoxLayout(tableCard);
-    tableLayout->setContentsMargins(10, 10, 10, 10);
+    tableLayout->setContentsMargins(8, 8, 8, 8);
     tableLayout->setSpacing(6);
 
     auto* tableHeading = new QLabel(tr("Trace Steps"), tableCard);
@@ -545,6 +561,9 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     m_stepTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_stepTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_stepTable->setAlternatingRowColors(true);
+    m_stepTable->setWordWrap(false);
+    m_stepTable->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_stepTable->setMinimumHeight(140);
     m_stepTable->verticalHeader()->setVisible(false);
     tableLayout->addWidget(m_stepTable, 1);
 
@@ -558,12 +577,23 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     m_detailTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_detailTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_detailTable->setAlternatingRowColors(true);
+    m_detailTable->setWordWrap(false);
+    m_detailTable->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_detailTable->verticalHeader()->setVisible(false);
-    m_detailTable->setMaximumHeight(168);
+    m_detailTable->setMinimumHeight(140);
+    m_detailTable->setMaximumHeight(200);
     tableLayout->addWidget(m_detailTable);
 
     rightLayout->addWidget(tableCard, 1);
-    rootLayout->addWidget(rightPanel);
+
+    m_rightGrid->addWidget(m_canvasCard, 0, 0);
+    m_rightGrid->addWidget(m_rightPanel, 0, 1);
+    m_rightGrid->setColumnStretch(0, 4);
+    m_rightGrid->setColumnStretch(1, 5);
+    m_rightGrid->setRowStretch(0, 1);
+
+    m_rightScroll->setWidget(rightContainer);
+    rootLayout->addWidget(m_rightScroll, 1);
 
     // Connections
     connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -1404,7 +1434,8 @@ void ClippingWorkspace::populateLineStepTable()
         m_stepTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
         m_stepTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
         m_stepTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
-        m_stepTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
+        m_stepTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
+        m_stepTable->horizontalHeader()->setStretchLastSection(true);
 
         m_stepTable->setRowCount(m_lineTrace.stepCount());
         for (int r = 0; r < m_lineTrace.stepCount(); ++r) {
@@ -1430,7 +1461,8 @@ void ClippingWorkspace::populateLineStepTable()
         m_stepTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
         m_stepTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
         m_stepTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
-        m_stepTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
+        m_stepTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
+        m_stepTable->horizontalHeader()->setStretchLastSection(true);
 
         m_stepTable->setRowCount(m_lineTrace.stepCount());
         for (int r = 0; r < m_lineTrace.stepCount(); ++r) {
@@ -1700,4 +1732,53 @@ Rect2d ClippingWorkspace::computeWorldBounds() const
         std::ceil(maxX) + margin,
         std::ceil(maxY) + margin
     };
+}
+
+void ClippingWorkspace::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    updateResponsiveLayout();
+}
+
+void ClippingWorkspace::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    updateResponsiveLayout();
+}
+
+void ClippingWorkspace::updateResponsiveLayout()
+{
+    if (!m_rightGrid || !m_canvasCard || !m_rightPanel) {
+        return;
+    }
+
+    const int availRightWidth = width() - 252 - 34;
+    if (availRightWidth <= 0) {
+        return;
+    }
+
+    const bool wantCompact = (availRightWidth < 580);
+    if (wantCompact == m_compactLayout) {
+        return;
+    }
+    m_compactLayout = wantCompact;
+
+    m_rightGrid->removeWidget(m_canvasCard);
+    m_rightGrid->removeWidget(m_rightPanel);
+
+    if (m_compactLayout) {
+        m_rightGrid->addWidget(m_canvasCard, 0, 0);
+        m_rightGrid->addWidget(m_rightPanel, 1, 0);
+        m_rightGrid->setColumnStretch(0, 1);
+        m_rightGrid->setColumnStretch(1, 0);
+        m_rightGrid->setRowStretch(0, 0);
+        m_rightGrid->setRowStretch(1, 1);
+    } else {
+        m_rightGrid->addWidget(m_canvasCard, 0, 0);
+        m_rightGrid->addWidget(m_rightPanel, 0, 1);
+        m_rightGrid->setColumnStretch(0, 4);
+        m_rightGrid->setColumnStretch(1, 5);
+        m_rightGrid->setRowStretch(0, 1);
+        m_rightGrid->setRowStretch(1, 0);
+    }
 }
