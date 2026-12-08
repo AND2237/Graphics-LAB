@@ -4,8 +4,8 @@
 #include "ui/workspaces/ClippingWorkspace.h"
 #include "ui/workspaces/DashboardPage.h"
 #include "ui/workspaces/EllipseDrawingWorkspace.h"
+#include "ui/workspaces/LearningPage.h"
 #include "ui/workspaces/LineDrawingWorkspace.h"
-#include "ui/workspaces/PlaceholderPage.h"
 #include "ui/workspaces/TransformWorkspace.h"
 
 #include <QButtonGroup>
@@ -151,14 +151,8 @@ void MainWindow::setupUi()
          tr("Line/polygon clipping and viewing pipeline workspace")},
         QStringLiteral("navBtnClipping"));
 
-    auto* learningPage = new PlaceholderPage(
-        tr("Learning & Analysis"),
-        tr("Cross-algorithm learning tools, bilingual preferences, and application information."),
-        {tr("Bilingual interface configuration (English / Persian) with RTL/LTR support"),
-         tr("Side-by-side method comparison and concept review checks"),
-         tr("Application version and academic reference summary")},
-        m_stackedWidget);
-    connect(learningPage, &PlaceholderPage::backToDashboardRequested, this, [this]() {
+    auto* learningPage = new LearningPage(m_stackedWidget);
+    connect(learningPage, &LearningPage::backToDashboardRequested, this, [this]() {
         navigateTo(PageId::Dashboard);
     });
     registerPage(
@@ -166,7 +160,7 @@ void MainWindow::setupUi()
         learningPage,
         {tr("Learning & Analysis"),
          tr("Learning & Analysis"),
-         tr("Educational review, preferences, and application notes")},
+         tr("Quick start guide, algorithm reference, and application notes")},
         QStringLiteral("navBtnLearningAnalysis"));
 
     auto* sidebarLayout = qobject_cast<QVBoxLayout*>(sidebar->layout());
@@ -422,10 +416,34 @@ void MainWindow::applyStyleSheet()
 
         QFrame#labCard,
         QFrame#infoCard,
-        QFrame#placeholderCard {
+        QFrame#placeholderCard,
+        QFrame#learningSectionCard {
             background-color: #FFFFFF;
             border: 1px solid #DCE3EC;
             border-radius: 8px;
+        }
+
+        QFrame#learningItemRow {
+            background-color: #F8FAFC;
+            border: 1px solid #E2E8F0;
+            border-radius: 6px;
+        }
+
+        QLabel#learningItemTitle {
+            color: #0F2338;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        QLabel#learningItemBody {
+            color: #4A5B6E;
+            font-size: 12px;
+        }
+
+        QLabel#lblAboutSubtitle {
+            color: #1A6B7C;
+            font-size: 13px;
+            font-weight: 600;
         }
 
         QLabel#cardTag {
@@ -530,19 +548,30 @@ void MainWindow::applyStyleSheet()
         QWidget#transformWorkspace,
         QWidget#transformLeftContainer,
         QWidget#transformRightContainer,
+        QWidget#learningPage,
+        QWidget#learningQuickStartTab,
+        QWidget#learningReferenceTab,
+        QWidget#learningAboutTab,
         QScrollArea#transformLeftScroll,
         QScrollArea#transformRightScroll,
-        QScrollArea#rasterScrollArea {
+        QScrollArea#rasterScrollArea,
+        QScrollArea#learningQuickStartScroll,
+        QScrollArea#learningReferenceScroll,
+        QScrollArea#learningAboutScroll {
             background-color: #F4F6F9;
         }
 
         QScrollArea#rasterScrollArea > QWidget#qt_scrollarea_viewport,
-        QScrollArea#transformRightScroll > QWidget#qt_scrollarea_viewport {
+        QScrollArea#transformRightScroll > QWidget#qt_scrollarea_viewport,
+        QScrollArea#learningQuickStartScroll > QWidget#qt_scrollarea_viewport,
+        QScrollArea#learningReferenceScroll > QWidget#qt_scrollarea_viewport,
+        QScrollArea#learningAboutScroll > QWidget#qt_scrollarea_viewport {
             background-color: #F4F6F9;
             border: none;
         }
 
-        QTabWidget#rasterizationTabs::pane {
+        QTabWidget#rasterizationTabs::pane,
+        QTabWidget#learningTabs::pane {
             border: none;
             background-color: #F4F6F9;
         }
@@ -552,7 +581,13 @@ void MainWindow::applyStyleSheet()
             margin-right: 20px;
         }
 
-        QTabWidget#rasterizationTabs QTabBar::tab {
+        QTabWidget#learningTabs > QTabBar {
+            margin-left: 4px;
+            margin-right: 4px;
+        }
+
+        QTabWidget#rasterizationTabs QTabBar::tab,
+        QTabWidget#learningTabs QTabBar::tab {
             background-color: #E7EEF4;
             color: #364759;
             border: 1px solid #CFD9E3;
@@ -565,13 +600,15 @@ void MainWindow::applyStyleSheet()
             font-weight: 600;
         }
 
-        QTabWidget#rasterizationTabs QTabBar::tab:selected {
+        QTabWidget#rasterizationTabs QTabBar::tab:selected,
+        QTabWidget#learningTabs QTabBar::tab:selected {
             background-color: #FFFFFF;
             color: #0F2338;
             border-color: #DCE3EC;
         }
 
-        QTabWidget#rasterizationTabs QTabBar::tab:hover:!selected {
+        QTabWidget#rasterizationTabs QTabBar::tab:hover:!selected,
+        QTabWidget#learningTabs QTabBar::tab:hover:!selected {
             background-color: #DCE7F0;
         }
 

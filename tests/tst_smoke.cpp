@@ -11,6 +11,7 @@
 #include "ui/workspaces/CircleDrawingWorkspace.h"
 #include "ui/workspaces/ClippingWorkspace.h"
 #include "ui/workspaces/EllipseDrawingWorkspace.h"
+#include "ui/workspaces/LearningPage.h"
 #include "ui/workspaces/LineDrawingWorkspace.h"
 #include "ui/workspaces/TransformWorkspace.h"
 
@@ -120,6 +121,9 @@ private slots:
     // WP-8.4 Explanations, formulas, and one-based step numbering
     void explanationsAndStepNumbering();
     void clippingTableSelectionSync();
+
+    // WP-8.5 Learning & Analysis educational reference page
+    void learningAnalysisPageIntegration();
 };
 
 void SmokeTest::windowLaunchesWithDashboard()
@@ -2495,6 +2499,114 @@ void SmokeTest::clippingTableSelectionSync()
     QTest::keyClick(table, Qt::Key_Down);
     QCOMPARE(playback->currentStep(), 1);
     QCOMPARE(pbCounter->text(), QStringLiteral("Step 2 / 2"));
+}
+
+void SmokeTest::learningAnalysisPageIntegration()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* navLearn = window.findChild<QPushButton*>(QStringLiteral("navBtnLearningAnalysis"));
+    auto* headerTitle = window.findChild<QLabel*>(QStringLiteral("headerTitle"));
+    QVERIFY(navLearn && headerTitle);
+    QTest::mouseClick(navLearn, Qt::LeftButton);
+    QCOMPARE(window.currentPage(), MainWindow::PageId::LearningAnalysis);
+    QCOMPARE(headerTitle->text(), QStringLiteral("Learning & Analysis"));
+
+    auto* learningPage = window.findChild<LearningPage*>(QStringLiteral("learningPage"));
+    QVERIFY(learningPage != nullptr);
+    QVERIFY(window.findChild<QFrame*>(QStringLiteral("placeholderCard")) == nullptr);
+
+    QTabWidget* tabs = learningPage->tabs();
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->count(), 3);
+    QCOMPARE(tabs->tabText(0), QStringLiteral("Quick Start"));
+    QCOMPARE(tabs->tabText(1), QStringLiteral("Algorithm Reference"));
+    QCOMPARE(tabs->tabText(2), QStringLiteral("About"));
+
+    auto collectTabText = [](QWidget* tabRoot) {
+        QStringList parts;
+        const auto labels = tabRoot->findChildren<QLabel*>();
+        for (const QLabel* lbl : labels) {
+            parts << lbl->text();
+        }
+        return parts.join(QLatin1Char('\n'));
+    };
+
+    // Tab 0: Quick Start
+    tabs->setCurrentIndex(0);
+    auto* quickRoot = learningPage->findChild<QWidget*>(QStringLiteral("learningQuickStartTab"));
+    QVERIFY(quickRoot != nullptr);
+    const QString quickText = collectTabText(quickRoot);
+    QVERIFY(quickText.contains(QStringLiteral("Rasterization Lab")));
+    QVERIFY(quickText.contains(QStringLiteral("Transformations Lab")));
+    QVERIFY(quickText.contains(QStringLiteral("Clipping Lab")));
+    QVERIFY(quickText.contains(QStringLiteral("does not run the algorithm automatically")));
+    QVERIFY(quickText.contains(QStringLiteral("Run Algorithm")));
+    QVERIFY(quickText.contains(QStringLiteral("Restart")));
+    QVERIFY(quickText.contains(QStringLiteral("Previous")));
+    QVERIFY(quickText.contains(QStringLiteral("Play")));
+    QVERIFY(quickText.contains(QStringLiteral("Next")));
+    QVERIFY(quickText.contains(QStringLiteral("Speed control")));
+    QVERIFY(quickText.contains(QStringLiteral("Step 2 / 8")));
+
+    // Tab 1: Algorithm Reference
+    tabs->setCurrentIndex(1);
+    auto* refRoot = learningPage->findChild<QWidget*>(QStringLiteral("learningReferenceTab"));
+    QVERIFY(refRoot != nullptr);
+    const QString refText = collectTabText(refRoot);
+    const char* requiredTerms[] = {
+        "DDA",
+        "Bresenham",
+        "Direct Cartesian",
+        "Polar",
+        "Incremental Polar",
+        "Midpoint",
+        "Translation",
+        "Scaling",
+        "Rotation",
+        "Arbitrary-Pivot Rotation",
+        "Reflection",
+        "Shearing",
+        "Composite Transformations",
+        "M_total = Mn × ... × M2 × M1",
+        "Point Clipping",
+        "Cohen–Sutherland",
+        "Liang–Barsky",
+        "Sutherland–Hodgman",
+        "Window-to-Viewport Mapping"
+    };
+    for (const char* term : requiredTerms) {
+        QVERIFY2(refText.contains(QString::fromUtf8(term)), term);
+    }
+
+    // Tab 2: About
+    tabs->setCurrentIndex(2);
+    auto* appNameLbl = learningPage->findChild<QLabel*>(QStringLiteral("lblAboutAppName"));
+    auto* subtitleLbl = learningPage->findChild<QLabel*>(QStringLiteral("lblAboutSubtitle"));
+    auto* versionLbl = learningPage->findChild<QLabel*>(QStringLiteral("lblAboutVersion"));
+    auto* cppLbl = learningPage->findChild<QLabel*>(QStringLiteral("lblAboutCpp"));
+    auto* qtLbl = learningPage->findChild<QLabel*>(QStringLiteral("lblAboutQt"));
+    auto* buildLbl = learningPage->findChild<QLabel*>(QStringLiteral("lblAboutBuild"));
+    QVERIFY(appNameLbl && subtitleLbl && versionLbl && cppLbl && qtLbl && buildLbl);
+    QCOMPARE(appNameLbl->text(), QStringLiteral("GRAPHICS LAB"));
+    QCOMPARE(subtitleLbl->text(), QStringLiteral("Interactive Computer Graphics Laboratory"));
+    QCOMPARE(versionLbl->text(), QStringLiteral("0.1.0"));
+    QCOMPARE(cppLbl->text(), QStringLiteral("C++17"));
+    QCOMPARE(qtLbl->text(), QStringLiteral("Qt 6 Widgets"));
+    QCOMPARE(buildLbl->text(), QStringLiteral("CMake"));
+
+    // Back to Dashboard & verify other workspaces remain accessible
+    auto* backBtn = learningPage->findChild<QPushButton*>(QStringLiteral("secondaryActionButton"));
+    QVERIFY(backBtn != nullptr);
+    QTest::mouseClick(backBtn, Qt::LeftButton);
+    QCOMPARE(window.currentPage(), MainWindow::PageId::Dashboard);
+
+    auto* navRaster = window.findChild<QPushButton*>(QStringLiteral("navBtnRasterization"));
+    QVERIFY(navRaster != nullptr);
+    QTest::mouseClick(navRaster, Qt::LeftButton);
+    QCOMPARE(window.currentPage(), MainWindow::PageId::Rasterization);
 }
 
 QTEST_MAIN(SmokeTest)

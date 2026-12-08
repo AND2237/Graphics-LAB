@@ -41,6 +41,8 @@ set(GRAPHICS_LAB_UI_SOURCES
     src/ui/workspaces/ClippingWorkspace.cpp
     src/ui/workspaces/DashboardPage.h
     src/ui/workspaces/DashboardPage.cpp
+    src/ui/workspaces/LearningPage.h
+    src/ui/workspaces/LearningPage.cpp
     src/ui/workspaces/PlaceholderPage.h
     src/ui/workspaces/PlaceholderPage.cpp
 )
