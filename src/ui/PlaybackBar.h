@@ -48,6 +48,7 @@ private:
     QPushButton* m_previousButton = nullptr;
     QPushButton* m_playPauseButton = nullptr;
     QPushButton* m_nextButton = nullptr;
+    QLabel* m_speedLabel = nullptr;
     QComboBox* m_speedCombo = nullptr;
     QLabel* m_stepLabel = nullptr;
     QTimer* m_timer = nullptr;
@@ -55,4 +56,10 @@ private:
     int m_stepCount = 0;
     int m_currentStep = -1;
     bool m_playing = false;
+
+protected:
+    void changeEvent(QEvent* event) override;
+
+private:
+    void retranslateUi();
 };

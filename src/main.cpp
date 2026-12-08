@@ -1,6 +1,8 @@
+#include "app/Localization.h"
 #include "app/MainWindow.h"
 
 #include <QApplication>
+#include <QLocale>
 
 int main(int argc, char* argv[])
 {
@@ -9,7 +11,12 @@ int main(int argc, char* argv[])
     QApplication::setApplicationName(QStringLiteral("GRAPHICS LAB"));
     QApplication::setApplicationVersion(QStringLiteral("0.1.0"));
 
-    MainWindow window;
+    QLocale::setDefault(QLocale::c());
+
+    Localization localization;
+    localization.initializeFromSettings();
+
+    MainWindow window(&localization);
     window.show();
 
     return app.exec();

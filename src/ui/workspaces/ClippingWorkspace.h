@@ -98,15 +98,54 @@ private:
     QString formatNum(double value) const;
     Rect2d computeWorldBounds() const;
     void updateResponsiveLayout();
+    void retranslateUi();
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
 
     Mode m_mode = Mode::Line;
     bool m_traceValid = false;
+    bool m_invalidPolygonError = false;
+
+    // Static labels for retranslation
+    QLabel* m_modeHeading = nullptr;
+    QLabel* m_modeLabel = nullptr;
+    QLabel* m_lineAlgoLabel = nullptr;
+    QLabel* m_winXMinLabel = nullptr;
+    QLabel* m_winXMaxLabel = nullptr;
+    QLabel* m_winYMinLabel = nullptr;
+    QLabel* m_winYMaxLabel = nullptr;
+    QLabel* m_inputHeading = nullptr;
+    QLabel* m_pointExampleLabel = nullptr;
+    QLabel* m_pointXLabel = nullptr;
+    QLabel* m_pointYLabel = nullptr;
+    QLabel* m_lineExampleLabel = nullptr;
+    QLabel* m_lineX1Label = nullptr;
+    QLabel* m_lineY1Label = nullptr;
+    QLabel* m_lineX2Label = nullptr;
+    QLabel* m_lineY2Label = nullptr;
+    QLabel* m_polyPresetLabel = nullptr;
+    QLabel* m_vpTitleLabel = nullptr;
+    QLabel* m_vpXMinLabel = nullptr;
+    QLabel* m_vpXMaxLabel = nullptr;
+    QLabel* m_vpYMinLabel = nullptr;
+    QLabel* m_vpYMaxLabel = nullptr;
+    QLabel* m_mapShapeLabel = nullptr;
+    QLabel* m_mapPointXLabel = nullptr;
+    QLabel* m_mapPointYLabel = nullptr;
+    QLabel* m_canvasTitleLabel = nullptr;
+    QLabel* m_legendWindowLabel = nullptr;
+    QLabel* m_legendOriginalLabel = nullptr;
+    QLabel* m_legendResultLabel = nullptr;
+    QLabel* m_legendViewportLabel = nullptr;
+    QLabel* m_legendIntersectionLabel = nullptr;
+    QLabel* m_infoHeading = nullptr;
+    QLabel* m_wvMatrixHeading = nullptr;
+    QLabel* m_tableHeading = nullptr;
 
     PointClipTrace m_pointTrace;
     LineClipTrace m_lineTrace;

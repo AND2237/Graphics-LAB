@@ -7,12 +7,14 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QLabel>
+#include <QLocale>
 #include <QModelIndex>
 #include <QPushButton>
 #include <QResizeEvent>
@@ -35,7 +37,8 @@ constexpr int kMaxPolyVertices = 16;
 QWidget* createClipLegendSwatch(const QString& colorHex,
                                   const QString& borderHex,
                                   const QString& text,
-                                  QWidget* parent)
+                                  QWidget* parent,
+                                  QLabel** outLabel = nullptr)
 {
     auto* item = new QWidget(parent);
     auto* layout = new QHBoxLayout(item);
@@ -50,6 +53,9 @@ QWidget* createClipLegendSwatch(const QString& colorHex,
 
     auto* label = new QLabel(text, item);
     label->setObjectName(QStringLiteral("legendText"));
+    if (outLabel) {
+        *outLabel = label;
+    }
 
     layout->addWidget(swatch);
     layout->addWidget(label);
@@ -65,6 +71,8 @@ QDoubleSpinBox* createCoordSpin(double minVal,
 {
     auto* spin = new QDoubleSpinBox(parent);
     spin->setObjectName(objectName);
+    spin->setLocale(QLocale::c());
+    spin->setLayoutDirection(Qt::LeftToRight);
     spin->setRange(minVal, maxVal);
     spin->setDecimals(2);
     spin->setSingleStep(stepVal);
@@ -73,7 +81,7 @@ QDoubleSpinBox* createCoordSpin(double minVal,
     return spin;
 }
 
-QFrame* createWvMatrixBox(std::array<QLabel*, 9>& outCells, QWidget* parent)
+QFrame* createWvMatrixBox(std::array<QLabel*, 9>& outCells, QLabel** outHeading, QWidget* parent)
 {
     auto* box = new QFrame(parent);
     box->setObjectName(QStringLiteral("matrixPanel"));
@@ -84,15 +92,20 @@ QFrame* createWvMatrixBox(std::array<QLabel*, 9>& outCells, QWidget* parent)
     auto* heading = new QLabel(ClippingWorkspace::tr("Window-to-Viewport Matrix M"), box);
     heading->setObjectName(QStringLiteral("matrixTitleLabel"));
     layout->addWidget(heading);
+    if (outHeading) {
+        *outHeading = heading;
+    }
 
-    auto* grid = new QGridLayout();
+    auto* gridHost = new QWidget(box);
+    gridHost->setLayoutDirection(Qt::LeftToRight);
+    auto* grid = new QGridLayout(gridHost);
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setHorizontalSpacing(6);
     grid->setVerticalSpacing(2);
 
     for (int r = 0; r < 3; ++r) {
         for (int c = 0; c < 3; ++c) {
-            auto* cell = new QLabel(QStringLiteral("0"), box);
+            auto* cell = new QLabel(QStringLiteral("0"), gridHost);
             cell->setObjectName(QStringLiteral("matrixCellLabel"));
             cell->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             cell->setMinimumWidth(34);
@@ -103,7 +116,7 @@ QFrame* createWvMatrixBox(std::array<QLabel*, 9>& outCells, QWidget* parent)
     grid->setColumnStretch(0, 1);
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(2, 1);
-    layout->addLayout(grid);
+    layout->addWidget(gridHost);
     return box;
 }
 
@@ -165,14 +178,14 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     modeLayout->setContentsMargins(10, 8, 10, 8);
     modeLayout->setSpacing(6);
 
-    auto* modeHeading = new QLabel(tr("Clipping & Viewing Mode"), modeCard);
-    modeHeading->setObjectName(QStringLiteral("panelHeading"));
-    modeLayout->addWidget(modeHeading);
+    m_modeHeading = new QLabel(tr("Clipping & Viewing Mode"), modeCard);
+    m_modeHeading->setObjectName(QStringLiteral("panelHeading"));
+    modeLayout->addWidget(m_modeHeading);
 
     auto* modeRow = new QHBoxLayout();
     modeRow->setSpacing(6);
-    auto* modeLabel = new QLabel(tr("Mode:"), modeCard);
-    modeLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_modeLabel = new QLabel(tr("Mode:"), modeCard);
+    m_modeLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
     m_modeCombo = new QComboBox(modeCard);
     m_modeCombo->setObjectName(QStringLiteral("comboClipMode"));
@@ -182,7 +195,7 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     m_modeCombo->addItem(tr("Window-to-Viewport"));
     m_modeCombo->setCurrentIndex(1); // Default to Line Clipping
 
-    modeRow->addWidget(modeLabel);
+    modeRow->addWidget(m_modeLabel);
     modeRow->addWidget(m_modeCombo, 1);
     modeLayout->addLayout(modeRow);
 
@@ -191,15 +204,15 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     lineAlgoLayout->setContentsMargins(0, 0, 0, 0);
     lineAlgoLayout->setSpacing(6);
 
-    auto* lineAlgoLabel = new QLabel(tr("Algorithm:"), m_lineAlgoRow);
-    lineAlgoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_lineAlgoLabel = new QLabel(tr("Algorithm:"), m_lineAlgoRow);
+    m_lineAlgoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
     m_lineAlgoCombo = new QComboBox(m_lineAlgoRow);
     m_lineAlgoCombo->setObjectName(QStringLiteral("comboLineClipAlgo"));
     m_lineAlgoCombo->addItem(tr("Cohen-Sutherland"));
     m_lineAlgoCombo->addItem(tr("Liang-Barsky"));
 
-    lineAlgoLayout->addWidget(lineAlgoLabel);
+    lineAlgoLayout->addWidget(m_lineAlgoLabel);
     lineAlgoLayout->addWidget(m_lineAlgoCombo, 1);
     modeLayout->addWidget(m_lineAlgoRow);
 
@@ -225,22 +238,22 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     m_winYMinSpin = createCoordSpin(-100.0, 100.0, -5.0, 1.0, QStringLiteral("spinWinYMin"), windowCard);
     m_winYMaxSpin = createCoordSpin(-100.0, 100.0, 5.0, 1.0, QStringLiteral("spinWinYMax"), windowCard);
 
-    auto* lXMin = new QLabel(tr("xmin:"), windowCard);
-    lXMin->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* lXMax = new QLabel(tr("xmax:"), windowCard);
-    lXMax->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* lYMin = new QLabel(tr("ymin:"), windowCard);
-    lYMin->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* lYMax = new QLabel(tr("ymax:"), windowCard);
-    lYMax->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_winXMinLabel = new QLabel(tr("xmin:"), windowCard);
+    m_winXMinLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_winXMaxLabel = new QLabel(tr("xmax:"), windowCard);
+    m_winXMaxLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_winYMinLabel = new QLabel(tr("ymin:"), windowCard);
+    m_winYMinLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_winYMaxLabel = new QLabel(tr("ymax:"), windowCard);
+    m_winYMaxLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
-    winGrid->addWidget(lXMin, 0, 0);
+    winGrid->addWidget(m_winXMinLabel, 0, 0);
     winGrid->addWidget(m_winXMinSpin, 0, 1);
-    winGrid->addWidget(lXMax, 0, 2);
+    winGrid->addWidget(m_winXMaxLabel, 0, 2);
     winGrid->addWidget(m_winXMaxSpin, 0, 3);
-    winGrid->addWidget(lYMin, 1, 0);
+    winGrid->addWidget(m_winYMinLabel, 1, 0);
     winGrid->addWidget(m_winYMinSpin, 1, 1);
-    winGrid->addWidget(lYMax, 1, 2);
+    winGrid->addWidget(m_winYMaxLabel, 1, 2);
     winGrid->addWidget(m_winYMaxSpin, 1, 3);
     winGrid->setColumnStretch(1, 1);
     winGrid->setColumnStretch(3, 1);
@@ -261,9 +274,9 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     inputLayout->setContentsMargins(10, 8, 10, 8);
     inputLayout->setSpacing(6);
 
-    auto* inputHeading = new QLabel(tr("Geometry Input"), inputCard);
-    inputHeading->setObjectName(QStringLiteral("panelHeading"));
-    inputLayout->addWidget(inputHeading);
+    m_inputHeading = new QLabel(tr("Geometry Input"), inputCard);
+    m_inputHeading->setObjectName(QStringLiteral("panelHeading"));
+    inputLayout->addWidget(m_inputHeading);
 
     m_inputStack = new QStackedWidget(inputCard);
     m_inputStack->setObjectName(QStringLiteral("clipInputStack"));
@@ -276,8 +289,8 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
 
     auto* pointExampleRow = new QHBoxLayout();
     pointExampleRow->setSpacing(6);
-    auto* pointExampleLabel = new QLabel(tr("Example:"), pointPage);
-    pointExampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_pointExampleLabel = new QLabel(tr("Example:"), pointPage);
+    m_pointExampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
     m_pointExampleCombo = new QComboBox(pointPage);
     m_pointExampleCombo->setObjectName(QStringLiteral("comboPointClipExample"));
     m_pointExampleCombo->addItem(tr("Inside Point"));
@@ -285,7 +298,7 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     m_pointExampleCombo->addItem(tr("Boundary Point"));
     m_pointExampleCombo->addItem(tr("Custom"));
     m_pointExampleCombo->setCurrentIndex(0);
-    pointExampleRow->addWidget(pointExampleLabel);
+    pointExampleRow->addWidget(m_pointExampleLabel);
     pointExampleRow->addWidget(m_pointExampleCombo, 1);
     pointLayout->addLayout(pointExampleRow);
 
@@ -295,13 +308,13 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     pointGrid->setVerticalSpacing(4);
     m_pointXSpin = createCoordSpin(-100.0, 100.0, 2.0, 1.0, QStringLiteral("spinClipPointX"), pointPage);
     m_pointYSpin = createCoordSpin(-100.0, 100.0, 1.0, 1.0, QStringLiteral("spinClipPointY"), pointPage);
-    auto* lPx = new QLabel(tr("P.x:"), pointPage);
-    lPx->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* lPy = new QLabel(tr("P.y:"), pointPage);
-    lPy->setObjectName(QStringLiteral("inputFieldLabel"));
-    pointGrid->addWidget(lPx, 0, 0);
+    m_pointXLabel = new QLabel(tr("P.x:"), pointPage);
+    m_pointXLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_pointYLabel = new QLabel(tr("P.y:"), pointPage);
+    m_pointYLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    pointGrid->addWidget(m_pointXLabel, 0, 0);
     pointGrid->addWidget(m_pointXSpin, 0, 1);
-    pointGrid->addWidget(lPy, 0, 2);
+    pointGrid->addWidget(m_pointYLabel, 0, 2);
     pointGrid->addWidget(m_pointYSpin, 0, 3);
     pointGrid->setColumnStretch(1, 1);
     pointGrid->setColumnStretch(3, 1);
@@ -316,8 +329,8 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
 
     auto* lineExampleRow = new QHBoxLayout();
     lineExampleRow->setSpacing(6);
-    auto* lineExampleLabel = new QLabel(tr("Example:"), linePage);
-    lineExampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_lineExampleLabel = new QLabel(tr("Example:"), linePage);
+    m_lineExampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
     m_lineExampleCombo = new QComboBox(linePage);
     m_lineExampleCombo->setObjectName(QStringLiteral("comboLineClipExample"));
     m_lineExampleCombo->addItem(tr("Crossing Segment"));
@@ -325,7 +338,7 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     m_lineExampleCombo->addItem(tr("Trivial Reject"));
     m_lineExampleCombo->addItem(tr("Custom"));
     m_lineExampleCombo->setCurrentIndex(0);
-    lineExampleRow->addWidget(lineExampleLabel);
+    lineExampleRow->addWidget(m_lineExampleLabel);
     lineExampleRow->addWidget(m_lineExampleCombo, 1);
     lineLayout->addLayout(lineExampleRow);
 
@@ -337,21 +350,21 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     m_lineY1Spin = createCoordSpin(-100.0, 100.0, 0.0, 1.0, QStringLiteral("spinClipY1"), linePage);
     m_lineX2Spin = createCoordSpin(-100.0, 100.0, 8.0, 1.0, QStringLiteral("spinClipX2"), linePage);
     m_lineY2Spin = createCoordSpin(-100.0, 100.0, 3.0, 1.0, QStringLiteral("spinClipY2"), linePage);
-    auto* lX1 = new QLabel(tr("x1:"), linePage);
-    lX1->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* lY1 = new QLabel(tr("y1:"), linePage);
-    lY1->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* lX2 = new QLabel(tr("x2:"), linePage);
-    lX2->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* lY2 = new QLabel(tr("y2:"), linePage);
-    lY2->setObjectName(QStringLiteral("inputFieldLabel"));
-    lineGrid->addWidget(lX1, 0, 0);
+    m_lineX1Label = new QLabel(tr("x1:"), linePage);
+    m_lineX1Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_lineY1Label = new QLabel(tr("y1:"), linePage);
+    m_lineY1Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_lineX2Label = new QLabel(tr("x2:"), linePage);
+    m_lineX2Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_lineY2Label = new QLabel(tr("y2:"), linePage);
+    m_lineY2Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    lineGrid->addWidget(m_lineX1Label, 0, 0);
     lineGrid->addWidget(m_lineX1Spin, 0, 1);
-    lineGrid->addWidget(lY1, 0, 2);
+    lineGrid->addWidget(m_lineY1Label, 0, 2);
     lineGrid->addWidget(m_lineY1Spin, 0, 3);
-    lineGrid->addWidget(lX2, 1, 0);
+    lineGrid->addWidget(m_lineX2Label, 1, 0);
     lineGrid->addWidget(m_lineX2Spin, 1, 1);
-    lineGrid->addWidget(lY2, 1, 2);
+    lineGrid->addWidget(m_lineY2Label, 1, 2);
     lineGrid->addWidget(m_lineY2Spin, 1, 3);
     lineGrid->setColumnStretch(1, 1);
     lineGrid->setColumnStretch(3, 1);
@@ -366,20 +379,21 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
 
     auto* polyPresetRow = new QHBoxLayout();
     polyPresetRow->setSpacing(6);
-    auto* polyPresetLabel = new QLabel(tr("Preset:"), polyPage);
-    polyPresetLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_polyPresetLabel = new QLabel(tr("Preset:"), polyPage);
+    m_polyPresetLabel->setObjectName(QStringLiteral("inputFieldLabel"));
     m_polyPresetCombo = new QComboBox(polyPage);
     m_polyPresetCombo->setObjectName(QStringLiteral("comboClipPolyPreset"));
     m_polyPresetCombo->addItem(tr("Triangle"));
     m_polyPresetCombo->addItem(tr("Diamond"));
     m_polyPresetCombo->addItem(tr("Rectangle"));
     m_polyPresetCombo->addItem(tr("Custom"));
-    polyPresetRow->addWidget(polyPresetLabel);
+    polyPresetRow->addWidget(m_polyPresetLabel);
     polyPresetRow->addWidget(m_polyPresetCombo, 1);
     polyLayout->addLayout(polyPresetRow);
 
     m_polyVertexTable = new QTableWidget(polyPage);
     m_polyVertexTable->setObjectName(QStringLiteral("vertexEditorTable"));
+    m_polyVertexTable->setLocale(QLocale::c());
     m_polyVertexTable->setColumnCount(3);
     m_polyVertexTable->setHorizontalHeaderLabels({tr("Vertex"), tr("X"), tr("Y")});
     m_polyVertexTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -411,9 +425,9 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     wvLayout->setContentsMargins(0, 0, 0, 0);
     wvLayout->setSpacing(5);
 
-    auto* vpTitle = new QLabel(tr("Target Viewport"), wvPage);
-    vpTitle->setObjectName(QStringLiteral("inputFieldLabel"));
-    wvLayout->addWidget(vpTitle);
+    m_vpTitleLabel = new QLabel(tr("Target Viewport"), wvPage);
+    m_vpTitleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    wvLayout->addWidget(m_vpTitleLabel);
 
     auto* vpGrid = new QGridLayout();
     vpGrid->setHorizontalSpacing(6);
@@ -423,22 +437,22 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     m_vpYMinSpin = createCoordSpin(-100.0, 200.0, -3.0, 1.0, QStringLiteral("spinVpYMin"), wvPage);
     m_vpYMaxSpin = createCoordSpin(-100.0, 200.0, 3.0, 1.0, QStringLiteral("spinVpYMax"), wvPage);
 
-    auto* lVpXMin = new QLabel(tr("vxmin:"), wvPage);
-    lVpXMin->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* lVpXMax = new QLabel(tr("vxmax:"), wvPage);
-    lVpXMax->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* lVpYMin = new QLabel(tr("vymin:"), wvPage);
-    lVpYMin->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* lVpYMax = new QLabel(tr("vymax:"), wvPage);
-    lVpYMax->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_vpXMinLabel = new QLabel(tr("vxmin:"), wvPage);
+    m_vpXMinLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_vpXMaxLabel = new QLabel(tr("vxmax:"), wvPage);
+    m_vpXMaxLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_vpYMinLabel = new QLabel(tr("vymin:"), wvPage);
+    m_vpYMinLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_vpYMaxLabel = new QLabel(tr("vymax:"), wvPage);
+    m_vpYMaxLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
-    vpGrid->addWidget(lVpXMin, 0, 0);
+    vpGrid->addWidget(m_vpXMinLabel, 0, 0);
     vpGrid->addWidget(m_vpXMinSpin, 0, 1);
-    vpGrid->addWidget(lVpXMax, 0, 2);
+    vpGrid->addWidget(m_vpXMaxLabel, 0, 2);
     vpGrid->addWidget(m_vpXMaxSpin, 0, 3);
-    vpGrid->addWidget(lVpYMin, 1, 0);
+    vpGrid->addWidget(m_vpYMinLabel, 1, 0);
     vpGrid->addWidget(m_vpYMinSpin, 1, 1);
-    vpGrid->addWidget(lVpYMax, 1, 2);
+    vpGrid->addWidget(m_vpYMaxLabel, 1, 2);
     vpGrid->addWidget(m_vpYMaxSpin, 1, 3);
     vpGrid->setColumnStretch(1, 1);
     vpGrid->setColumnStretch(3, 1);
@@ -446,13 +460,13 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
 
     auto* shapeRow = new QHBoxLayout();
     shapeRow->setSpacing(6);
-    auto* shapeLabel = new QLabel(tr("Shape:"), wvPage);
-    shapeLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_mapShapeLabel = new QLabel(tr("Shape:"), wvPage);
+    m_mapShapeLabel->setObjectName(QStringLiteral("inputFieldLabel"));
     m_mapShapeCombo = new QComboBox(wvPage);
     m_mapShapeCombo->setObjectName(QStringLiteral("comboWvShape"));
     m_mapShapeCombo->addItem(tr("Window Triangle"));
     m_mapShapeCombo->addItem(tr("Window Quad"));
-    shapeRow->addWidget(shapeLabel);
+    shapeRow->addWidget(m_mapShapeLabel);
     shapeRow->addWidget(m_mapShapeCombo, 1);
     wvLayout->addLayout(shapeRow);
 
@@ -460,13 +474,13 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     ptRow->setSpacing(6);
     m_mapPointXSpin = createCoordSpin(-100.0, 100.0, 0.0, 1.0, QStringLiteral("spinWvPointX"), wvPage);
     m_mapPointYSpin = createCoordSpin(-100.0, 100.0, 0.0, 1.0, QStringLiteral("spinWvPointY"), wvPage);
-    auto* lPtX = new QLabel(tr("Pt.x:"), wvPage);
-    lPtX->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* lPtY = new QLabel(tr("Pt.y:"), wvPage);
-    lPtY->setObjectName(QStringLiteral("inputFieldLabel"));
-    ptRow->addWidget(lPtX);
+    m_mapPointXLabel = new QLabel(tr("Pt.x:"), wvPage);
+    m_mapPointXLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_mapPointYLabel = new QLabel(tr("Pt.y:"), wvPage);
+    m_mapPointYLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    ptRow->addWidget(m_mapPointXLabel);
     ptRow->addWidget(m_mapPointXSpin, 1);
-    ptRow->addWidget(lPtY);
+    ptRow->addWidget(m_mapPointYLabel);
     ptRow->addWidget(m_mapPointYSpin, 1);
     wvLayout->addLayout(ptRow);
 
@@ -512,26 +526,26 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     canvasHeader->setContentsMargins(0, 0, 0, 0);
     canvasHeader->setSpacing(4);
 
-    auto* canvasTitle = new QLabel(tr("Clipping & Viewing Canvas"), m_canvasCard);
-    canvasTitle->setObjectName(QStringLiteral("panelHeading"));
+    m_canvasTitleLabel = new QLabel(tr("Clipping & Viewing Canvas"), m_canvasCard);
+    m_canvasTitleLabel->setObjectName(QStringLiteral("panelHeading"));
 
     auto* legendRow = new QHBoxLayout();
     legendRow->setSpacing(6);
     legendRow->addWidget(createClipLegendSwatch(
-        QStringLiteral("#E2E8F0"), QStringLiteral("#1E293B"), tr("Window"), m_canvasCard));
+        QStringLiteral("#E2E8F0"), QStringLiteral("#1E293B"), tr("Window"), m_canvasCard, &m_legendWindowLabel));
     legendRow->addWidget(createClipLegendSwatch(
-        QStringLiteral("#93C5FD"), QStringLiteral("#2563EB"), tr("Original"), m_canvasCard));
+        QStringLiteral("#93C5FD"), QStringLiteral("#2563EB"), tr("Original"), m_canvasCard, &m_legendOriginalLabel));
     legendRow->addWidget(createClipLegendSwatch(
-        QStringLiteral("#5EEAD4"), QStringLiteral("#0F766E"), tr("Result"), m_canvasCard));
+        QStringLiteral("#5EEAD4"), QStringLiteral("#0F766E"), tr("Result"), m_canvasCard, &m_legendResultLabel));
     m_legendViewportSwatch = createClipLegendSwatch(
-        QStringLiteral("#DDD6FE"), QStringLiteral("#7C3AED"), tr("Viewport"), m_canvasCard);
+        QStringLiteral("#DDD6FE"), QStringLiteral("#7C3AED"), tr("Viewport"), m_canvasCard, &m_legendViewportLabel);
     legendRow->addWidget(m_legendViewportSwatch);
     m_legendIntersectionSwatch = createClipLegendSwatch(
-        QStringLiteral("#FCD34D"), QStringLiteral("#D97706"), tr("Intersect"), m_canvasCard);
+        QStringLiteral("#FCD34D"), QStringLiteral("#D97706"), tr("Intersect"), m_canvasCard, &m_legendIntersectionLabel);
     legendRow->addWidget(m_legendIntersectionSwatch);
     legendRow->addStretch(1);
 
-    canvasHeader->addWidget(canvasTitle);
+    canvasHeader->addWidget(m_canvasTitleLabel);
     canvasHeader->addLayout(legendRow);
 
     m_canvas = new CanvasWidget(m_canvasCard);
@@ -556,9 +570,9 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     infoLayout->setContentsMargins(12, 10, 12, 10);
     infoLayout->setSpacing(6);
 
-    auto* infoHeading = new QLabel(tr("Step & Math Inspection"), infoCard);
-    infoHeading->setObjectName(QStringLiteral("panelHeading"));
-    infoLayout->addWidget(infoHeading);
+    m_infoHeading = new QLabel(tr("Step & Math Inspection"), infoCard);
+    m_infoHeading->setObjectName(QStringLiteral("panelHeading"));
+    infoLayout->addWidget(m_infoHeading);
 
     m_summaryLabel = new QLabel(tr("Ready"), infoCard);
     m_summaryLabel->setObjectName(QStringLiteral("lblTraceSummary"));
@@ -576,7 +590,7 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     m_infoSecondaryLabel->setWordWrap(true);
     infoLayout->addWidget(m_infoSecondaryLabel);
 
-    m_matrixPanel = createWvMatrixBox(m_matrixCells, infoCard);
+    m_matrixPanel = createWvMatrixBox(m_matrixCells, &m_wvMatrixHeading, infoCard);
     infoLayout->addWidget(m_matrixPanel);
 
     m_explanationLabel = new QLabel(infoCard);
@@ -593,9 +607,9 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     tableLayout->setContentsMargins(8, 8, 8, 8);
     tableLayout->setSpacing(6);
 
-    auto* tableHeading = new QLabel(tr("Trace Steps"), tableCard);
-    tableHeading->setObjectName(QStringLiteral("panelHeading"));
-    tableLayout->addWidget(tableHeading);
+    m_tableHeading = new QLabel(tr("Trace Steps"), tableCard);
+    m_tableHeading->setObjectName(QStringLiteral("panelHeading"));
+    tableLayout->addWidget(m_tableHeading);
 
     m_stepTable = new QTableWidget(tableCard);
     m_stepTable->setObjectName(QStringLiteral("stepTable"));
@@ -1131,6 +1145,7 @@ void ClippingWorkspace::updateWindowValidation()
 void ClippingWorkspace::invalidateTrace()
 {
     m_traceValid = false;
+    m_invalidPolygonError = false;
     m_playbackBar->pause();
     m_playbackBar->setStepCount(0);
     {
@@ -1207,6 +1222,7 @@ void ClippingWorkspace::runClipping()
         return;
     }
 
+    m_invalidPolygonError = false;
     const Rect2d win = clipWindow();
     m_playbackBar->pause();
 
@@ -1247,6 +1263,7 @@ void ClippingWorkspace::runClipping()
         const Polygon2d poly = readPolygonFromEditor(&polyOk);
         if (!polyOk) {
             m_summaryLabel->setText(tr("Invalid polygon vertex table values."));
+            m_invalidPolygonError = true;
             m_traceValid = false;
             return;
         }
@@ -1348,18 +1365,25 @@ void ClippingWorkspace::applyStepToUi(int index)
                      formatNum(m_pointTrace.window.ymin),
                      formatNum(m_pointTrace.window.ymax),
                      m_pointTrace.yInside ? tr("True") : tr("False")));
-        m_explanationLabel->setText(
-            m_pointTrace.accepted
-                ? tr("X ∧ Y is True: x = %1 in [%2, %3] AND y = %4 in [%5, %6] (inclusive boundaries), so P is accepted.")
-                      .arg(formatNum(m_pointTrace.point.x),
-                           formatNum(m_pointTrace.window.xmin),
-                           formatNum(m_pointTrace.window.xmax),
-                           formatNum(m_pointTrace.point.y),
-                           formatNum(m_pointTrace.window.ymin),
-                           formatNum(m_pointTrace.window.ymax))
-                : tr("X ∧ Y is False (%1%2): both xmin <= x <= xmax and ymin <= y <= ymax must hold, so P is rejected.")
-                      .arg(m_pointTrace.xInside ? tr("X inside") : tr("X outside"),
-                           m_pointTrace.yInside ? tr(", Y inside") : tr(", Y outside")));
+        if (m_pointTrace.accepted) {
+            m_explanationLabel->setText(
+                tr("X ∧ Y is True: x = %1 in [%2, %3] AND y = %4 in [%5, %6] (inclusive boundaries), so P is accepted.")
+                    .arg(formatNum(m_pointTrace.point.x),
+                         formatNum(m_pointTrace.window.xmin),
+                         formatNum(m_pointTrace.window.xmax),
+                         formatNum(m_pointTrace.point.y),
+                         formatNum(m_pointTrace.window.ymin),
+                         formatNum(m_pointTrace.window.ymax)));
+        } else if (m_pointTrace.xInside && !m_pointTrace.yInside) {
+            m_explanationLabel->setText(
+                tr("X ∧ Y is False (X inside, Y outside): both xmin <= x <= xmax and ymin <= y <= ymax must hold, so P is rejected."));
+        } else if (!m_pointTrace.xInside && m_pointTrace.yInside) {
+            m_explanationLabel->setText(
+                tr("X ∧ Y is False (X outside, Y inside): both xmin <= x <= xmax and ymin <= y <= ymax must hold, so P is rejected."));
+        } else {
+            m_explanationLabel->setText(
+                tr("X ∧ Y is False (X outside, Y outside): both xmin <= x <= xmax and ymin <= y <= ymax must hold, so P is rejected."));
+        }
         if (m_stepTable->rowCount() > 0) {
             const QSignalBlocker tableBlocker(m_stepTable);
             const QSignalBlocker selBlocker(m_stepTable->selectionModel());
@@ -1589,20 +1613,26 @@ void ClippingWorkspace::applyStepToUi(int index)
                            "-> Rejected immediately (no intersection possible).")
                             .arg(displayStep)
                             .arg(formatBoundaryName(step->activeBoundary), formatNum(step->q)));
-                } else {
-                    const QString updateDesc = (step->p < 0.0)
-                        ? tr("p = %1 < 0 (entering), r = q/p = %2 raises tEnter to %3")
-                              .arg(formatNum(step->p), rText, formatNum(step->tEnter))
-                        : tr("p = %1 > 0 (leaving), r = q/p = %2 lowers tLeave to %3")
-                              .arg(formatNum(step->p), rText, formatNum(step->tLeave));
+                } else if (step->p < 0.0) {
                     m_explanationLabel->setText(
-                        tr("Step %1 (%2 boundary): %3, resulting in tEnter (%4) > tLeave (%5) "
-                           "-> Rejected (entering parameter exceeds leaving parameter).")
+                        tr("Step %1 (%2 boundary): p = %3 < 0 (entering), r = q/p = %4 raises tEnter to %5, "
+                           "resulting in tEnter (%5) > tLeave (%6) -> Rejected (entering parameter exceeds leaving parameter).")
                             .arg(displayStep)
                             .arg(formatBoundaryName(step->activeBoundary),
-                                 updateDesc,
+                                 formatNum(step->p),
+                                 rText,
                                  formatNum(step->tEnter),
                                  formatNum(step->tLeave)));
+                } else {
+                    m_explanationLabel->setText(
+                        tr("Step %1 (%2 boundary): p = %3 > 0 (leaving), r = q/p = %4 lowers tLeave to %5, "
+                           "resulting in tEnter (%6) > tLeave (%5) -> Rejected (entering parameter exceeds leaving parameter).")
+                            .arg(displayStep)
+                            .arg(formatBoundaryName(step->activeBoundary),
+                                 formatNum(step->p),
+                                 rText,
+                                 formatNum(step->tLeave),
+                                 formatNum(step->tEnter)));
                 }
                 break;
             case ClipDecision::TrivialAccept:
@@ -2149,5 +2179,163 @@ void ClippingWorkspace::updateResponsiveLayout()
         m_rightGrid->setColumnStretch(1, 5);
         m_rightGrid->setRowStretch(0, 1);
         m_rightGrid->setRowStretch(1, 0);
+    }
+}
+
+void ClippingWorkspace::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::LanguageChange) {
+        retranslateUi();
+    }
+}
+
+void ClippingWorkspace::retranslateUi()
+{
+    m_modeHeading->setText(tr("Clipping & Viewing Mode"));
+    m_modeLabel->setText(tr("Mode:"));
+    {
+        const QSignalBlocker blocker(m_modeCombo);
+        if (m_modeCombo->count() >= 4) {
+            m_modeCombo->setItemText(0, tr("Point Clipping"));
+            m_modeCombo->setItemText(1, tr("Line Clipping"));
+            m_modeCombo->setItemText(2, tr("Polygon Clipping"));
+            m_modeCombo->setItemText(3, tr("Window-to-Viewport"));
+        }
+    }
+
+    m_lineAlgoLabel->setText(tr("Algorithm:"));
+    {
+        const QSignalBlocker blocker(m_lineAlgoCombo);
+        if (m_lineAlgoCombo->count() >= 2) {
+            m_lineAlgoCombo->setItemText(0, tr("Cohen-Sutherland"));
+            m_lineAlgoCombo->setItemText(1, tr("Liang-Barsky"));
+        }
+    }
+
+    m_windowHeadingLabel->setText(
+        m_mode == Mode::WindowToViewport ? tr("World Window") : tr("Clipping Window"));
+    m_winXMinLabel->setText(tr("xmin:"));
+    m_winXMaxLabel->setText(tr("xmax:"));
+    m_winYMinLabel->setText(tr("ymin:"));
+    m_winYMaxLabel->setText(tr("ymax:"));
+
+    m_inputHeading->setText(tr("Geometry Input"));
+
+    m_pointExampleLabel->setText(tr("Example:"));
+    {
+        const QSignalBlocker blocker(m_pointExampleCombo);
+        if (m_pointExampleCombo->count() >= 4) {
+            m_pointExampleCombo->setItemText(0, tr("Inside Point"));
+            m_pointExampleCombo->setItemText(1, tr("Outside Point"));
+            m_pointExampleCombo->setItemText(2, tr("Boundary Point"));
+            m_pointExampleCombo->setItemText(3, tr("Custom"));
+        }
+    }
+    m_pointXLabel->setText(tr("P.x:"));
+    m_pointYLabel->setText(tr("P.y:"));
+
+    m_lineExampleLabel->setText(tr("Example:"));
+    {
+        const QSignalBlocker blocker(m_lineExampleCombo);
+        if (m_lineExampleCombo->count() >= 4) {
+            m_lineExampleCombo->setItemText(0, tr("Crossing Segment"));
+            m_lineExampleCombo->setItemText(1, tr("Trivial Accept"));
+            m_lineExampleCombo->setItemText(2, tr("Trivial Reject"));
+            m_lineExampleCombo->setItemText(3, tr("Custom"));
+        }
+    }
+    m_lineX1Label->setText(tr("x1:"));
+    m_lineY1Label->setText(tr("y1:"));
+    m_lineX2Label->setText(tr("x2:"));
+    m_lineY2Label->setText(tr("y2:"));
+
+    m_polyPresetLabel->setText(tr("Preset:"));
+    {
+        const QSignalBlocker blocker(m_polyPresetCombo);
+        if (m_polyPresetCombo->count() >= 4) {
+            m_polyPresetCombo->setItemText(0, tr("Triangle"));
+            m_polyPresetCombo->setItemText(1, tr("Diamond"));
+            m_polyPresetCombo->setItemText(2, tr("Rectangle"));
+            m_polyPresetCombo->setItemText(3, tr("Custom"));
+        }
+    }
+    m_polyVertexTable->setHorizontalHeaderLabels({tr("Vertex"), tr("X"), tr("Y")});
+    m_addPolyVertexBtn->setText(tr("Add Vertex"));
+    m_removePolyVertexBtn->setText(tr("Remove Vertex"));
+
+    m_vpTitleLabel->setText(tr("Target Viewport"));
+    m_vpXMinLabel->setText(tr("vxmin:"));
+    m_vpXMaxLabel->setText(tr("vxmax:"));
+    m_vpYMinLabel->setText(tr("vymin:"));
+    m_vpYMaxLabel->setText(tr("vymax:"));
+    m_mapShapeLabel->setText(tr("Shape:"));
+    {
+        const QSignalBlocker blocker(m_mapShapeCombo);
+        if (m_mapShapeCombo->count() >= 2) {
+            m_mapShapeCombo->setItemText(0, tr("Window Triangle"));
+            m_mapShapeCombo->setItemText(1, tr("Window Quad"));
+        }
+    }
+    m_mapPointXLabel->setText(tr("Pt.x:"));
+    m_mapPointYLabel->setText(tr("Pt.y:"));
+
+    m_runBtn->setText(m_mode == Mode::WindowToViewport ? tr("Run Mapping") : tr("Run Clipping"));
+
+    m_canvasTitleLabel->setText(tr("Clipping & Viewing Canvas"));
+    m_legendWindowLabel->setText(tr("Window"));
+    m_legendOriginalLabel->setText(tr("Original"));
+    m_legendResultLabel->setText(tr("Result"));
+    m_legendViewportLabel->setText(tr("Viewport"));
+    m_legendIntersectionLabel->setText(tr("Intersect"));
+
+    m_infoHeading->setText(tr("Step & Math Inspection"));
+    m_wvMatrixHeading->setText(tr("Window-to-Viewport Matrix M"));
+    m_tableHeading->setText(tr("Trace Steps"));
+
+    updateWindowValidation();
+
+    if (m_traceValid) {
+        const int savedStep = m_playbackBar->currentStep();
+        const int savedRow = m_stepTable->currentRow();
+        const int savedCol = m_stepTable->currentColumn();
+        const int savedDetailRow = m_detailTable->currentRow();
+        const int savedDetailCol = m_detailTable->currentColumn();
+
+        switch (m_mode) {
+        case Mode::Point:
+            populatePointStepTable();
+            break;
+        case Mode::Line:
+            populateLineStepTable();
+            break;
+        case Mode::Polygon:
+            populatePolygonStepTable();
+            break;
+        case Mode::WindowToViewport:
+            populateWindowViewportTables();
+            break;
+        }
+
+        applyStepToUi(savedStep);
+
+        if (savedRow >= 0 && savedRow < m_stepTable->rowCount()) {
+            const QSignalBlocker tableBlocker(m_stepTable);
+            const QSignalBlocker selBlocker(m_stepTable->selectionModel());
+            const int colCount = m_stepTable->columnCount();
+            const int col = (colCount > 0) ? std::clamp(savedCol, 0, colCount - 1) : 0;
+            m_stepTable->setCurrentCell(savedRow, col, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        }
+        if (savedDetailRow >= 0 && savedDetailRow < m_detailTable->rowCount()) {
+            const QSignalBlocker detailBlocker(m_detailTable);
+            const int colCount = m_detailTable->columnCount();
+            const int col = (colCount > 0) ? std::clamp(savedDetailCol, 0, colCount - 1) : 0;
+            m_detailTable->setCurrentCell(savedDetailRow, col, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        }
+    } else if (m_invalidPolygonError) {
+        updateCanvasIdlePreview();
+        m_summaryLabel->setText(tr("Invalid polygon vertex table values."));
+    } else {
+        updateCanvasIdlePreview();
     }
 }

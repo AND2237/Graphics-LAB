@@ -8,7 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets LinguistTools)
 
 set(GRAPHICS_LAB_UI_SOURCES
     src/core/GeometryTypes.h
@@ -23,6 +23,8 @@ set(GRAPHICS_LAB_UI_SOURCES
     src/core/transform/TransformationAlgorithms.cpp
     src/core/clipping/ClippingAlgorithms.h
     src/core/clipping/ClippingAlgorithms.cpp
+    src/app/Localization.h
+    src/app/Localization.cpp
     src/app/MainWindow.h
     src/app/MainWindow.cpp
     src/ui/CanvasWidget.h
@@ -92,3 +94,18 @@ if(BUILD_TESTING)
         message(STATUS "Qt6::Test not found; skipping tst_smoke target.")
     endif()
 endif()
+
+set(GRAPHICS_LAB_I18N_TARGETS graphics_lab)
+if(TARGET tst_smoke)
+    list(APPEND GRAPHICS_LAB_I18N_TARGETS tst_smoke)
+endif()
+
+qt_add_translations(
+    TARGETS ${GRAPHICS_LAB_I18N_TARGETS}
+    SOURCE_TARGETS graphics_lab
+    TS_FILES translations/graphics_lab_fa_IR.ts
+    RESOURCE_PREFIX "/i18n"
+    NO_GENERATE_PLURALS_TS_FILE
+    MERGE_QT_TRANSLATIONS
+    QT_TRANSLATION_CATALOGS qtbase
+)

@@ -1,5 +1,7 @@
 #include "ui/CanvasWidget.h"
 
+#include <QEvent>
+#include <QFontMetricsF>
 #include <QPainter>
 #include <QPaintEvent>
 
@@ -17,8 +19,17 @@ CanvasWidget::CanvasWidget(QWidget* parent)
     : QWidget(parent)
 {
     setObjectName(QStringLiteral("canvasWidget"));
+    setLayoutDirection(Qt::LeftToRight);
     setMinimumSize(210, 210);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+}
+
+void CanvasWidget::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::LanguageChange) {
+        update();
+    }
 }
 
 void CanvasWidget::setWorldBounds(const Rect2d& bounds)
@@ -537,15 +548,19 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/)
         wFont.setPointSize(8);
         wFont.setBold(true);
         painter.setFont(wFont);
-        const double wLabelY = (winRect.top() > m.gridTop + 18.0)
-            ? winRect.top() - 17.0
+        const QString winText = tr("Window");
+        const QFontMetricsF wMetrics(wFont);
+        const double wPillWidth = std::max(44.0, wMetrics.horizontalAdvance(winText) + 10.0);
+        const double wPillHeight = std::max(15.0, wMetrics.height() + 2.0);
+        const double wLabelY = (winRect.top() > m.gridTop + wPillHeight + 3.0)
+            ? winRect.top() - wPillHeight - 2.0
             : winRect.top() + 3.0;
-        const QRectF wRect(winRect.left() + 2.0, wLabelY, 54.0, 15.0);
+        const QRectF wRect(winRect.left() + 2.0, wLabelY, wPillWidth, wPillHeight);
         painter.setPen(Qt::NoPen);
         painter.setBrush(QColor(255, 255, 255, 215));
         painter.drawRoundedRect(wRect.adjusted(-2.0, 0.0, 2.0, 0.0), 3.0, 3.0);
         painter.setPen(QColor(QStringLiteral("#1E293B")));
-        painter.drawText(wRect, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Window"));
+        painter.drawText(wRect, Qt::AlignCenter, winText);
         painter.setRenderHint(QPainter::Antialiasing, false);
     }
 
@@ -563,15 +578,19 @@ void CanvasWidget::paintEvent(QPaintEvent* /*event*/)
         vpFont.setPointSize(8);
         vpFont.setBold(true);
         painter.setFont(vpFont);
-        const double vpLabelY = (vpRect.top() > m.gridTop + 18.0)
-            ? vpRect.top() - 17.0
+        const QString vpText = tr("Viewport");
+        const QFontMetricsF vpMetrics(vpFont);
+        const double vpPillWidth = std::max(52.0, vpMetrics.horizontalAdvance(vpText) + 10.0);
+        const double vpPillHeight = std::max(15.0, vpMetrics.height() + 2.0);
+        const double vpLabelY = (vpRect.top() > m.gridTop + vpPillHeight + 3.0)
+            ? vpRect.top() - vpPillHeight - 2.0
             : vpRect.top() + 3.0;
-        const QRectF vpLabelRect(vpRect.left() + 2.0, vpLabelY, 62.0, 15.0);
+        const QRectF vpLabelRect(vpRect.left() + 2.0, vpLabelY, vpPillWidth, vpPillHeight);
         painter.setPen(Qt::NoPen);
         painter.setBrush(QColor(255, 255, 255, 215));
         painter.drawRoundedRect(vpLabelRect.adjusted(-2.0, 0.0, 2.0, 0.0), 3.0, 3.0);
         painter.setPen(QColor(QStringLiteral("#6D28D9")));
-        painter.drawText(vpLabelRect, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Viewport"));
+        painter.drawText(vpLabelRect, Qt::AlignCenter, vpText);
         painter.setRenderHint(QPainter::Antialiasing, false);
     }
 

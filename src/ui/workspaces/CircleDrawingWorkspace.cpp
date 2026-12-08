@@ -7,11 +7,13 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLocale>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -28,7 +30,8 @@ namespace {
 QWidget* createCircleLegendSwatch(const QString& colorHex,
                                   const QString& borderHex,
                                   const QString& labelText,
-                                  QWidget* parent)
+                                  QWidget* parent,
+                                  QLabel** outLabel = nullptr)
 {
     auto* item = new QWidget(parent);
     auto* layout = new QHBoxLayout(item);
@@ -43,6 +46,9 @@ QWidget* createCircleLegendSwatch(const QString& colorHex,
 
     auto* label = new QLabel(labelText, item);
     label->setObjectName(QStringLiteral("legendText"));
+    if (outLabel) {
+        *outLabel = label;
+    }
 
     layout->addWidget(swatch);
     layout->addWidget(label);
@@ -53,6 +59,8 @@ QSpinBox* createCircleSpinBox(int minVal, int maxVal, int defaultVal, const QStr
 {
     auto* spin = new QSpinBox(parent);
     spin->setObjectName(objectName);
+    spin->setLocale(QLocale::c());
+    spin->setLayoutDirection(Qt::LeftToRight);
     spin->setRange(minVal, maxVal);
     spin->setValue(defaultVal);
     spin->setMinimumWidth(54);
@@ -93,8 +101,8 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     headerGrid->setHorizontalSpacing(8);
     headerGrid->setVerticalSpacing(5);
 
-    auto* algoLabel = new QLabel(tr("Algorithm:"), controlCard);
-    algoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_algoLabel = new QLabel(tr("Algorithm:"), controlCard);
+    m_algoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
     m_algorithmCombo = new QComboBox(controlCard);
     m_algorithmCombo->setObjectName(QStringLiteral("comboCircleAlgorithm"));
@@ -111,14 +119,14 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     legendRow->setContentsMargins(0, 0, 0, 0);
     legendRow->setSpacing(10);
     legendRow->addWidget(createCircleLegendSwatch(
-        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Circle"), legendWidget));
+        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Circle"), legendWidget, &m_legendIdealLabel));
     legendRow->addWidget(createCircleLegendSwatch(
-        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), legendWidget));
+        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), legendWidget, &m_legendPlottedLabel));
     legendRow->addWidget(createCircleLegendSwatch(
-        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Group"), legendWidget));
+        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Group"), legendWidget, &m_legendActiveLabel));
 
-    auto* exampleLabel = new QLabel(tr("Example:"), controlCard);
-    exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_exampleLabel = new QLabel(tr("Example:"), controlCard);
+    m_exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
     m_exampleCombo = new QComboBox(controlCard);
     m_exampleCombo->setObjectName(QStringLiteral("comboCircleExample"));
@@ -135,10 +143,10 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     m_runButton->setCursor(Qt::PointingHandCursor);
     m_runButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-    headerGrid->addWidget(algoLabel, 0, 0);
+    headerGrid->addWidget(m_algoLabel, 0, 0);
     headerGrid->addWidget(m_algorithmCombo, 0, 1);
     headerGrid->addWidget(legendWidget, 0, 3, Qt::AlignRight | Qt::AlignVCenter);
-    headerGrid->addWidget(exampleLabel, 1, 0);
+    headerGrid->addWidget(m_exampleLabel, 1, 0);
     headerGrid->addWidget(m_exampleCombo, 1, 1);
     headerGrid->addWidget(m_runButton, 1, 3, Qt::AlignRight | Qt::AlignVCenter);
     headerGrid->setColumnStretch(2, 1);
@@ -147,16 +155,16 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     inputRow->setContentsMargins(0, 0, 0, 0);
     inputRow->setSpacing(6);
 
-    auto* xcLabel = new QLabel(tr("Xc:"), controlCard);
-    xcLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_xcLabel = new QLabel(tr("Xc:"), controlCard);
+    m_xcLabel->setObjectName(QStringLiteral("inputFieldLabel"));
     m_xcSpin = createCircleSpinBox(-100, 100, 0, QStringLiteral("spinCircleXc"), controlCard);
 
-    auto* ycLabel = new QLabel(tr("Yc:"), controlCard);
-    ycLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_ycLabel = new QLabel(tr("Yc:"), controlCard);
+    m_ycLabel->setObjectName(QStringLiteral("inputFieldLabel"));
     m_ycSpin = createCircleSpinBox(-100, 100, 0, QStringLiteral("spinCircleYc"), controlCard);
 
-    auto* rLabel = new QLabel(tr("R:"), controlCard);
-    rLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_rLabel = new QLabel(tr("R:"), controlCard);
+    m_rLabel->setObjectName(QStringLiteral("inputFieldLabel"));
     m_radiusSpin = createCircleSpinBox(1, 100, 8, QStringLiteral("spinCircleRadius"), controlCard);
 
     m_deltaThetaLabel = new QLabel(tr("Step Angle:"), controlCard);
@@ -164,6 +172,8 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
 
     m_deltaThetaSpin = new QDoubleSpinBox(controlCard);
     m_deltaThetaSpin->setObjectName(QStringLiteral("spinCircleDeltaTheta"));
+    m_deltaThetaSpin->setLocale(QLocale::c());
+    m_deltaThetaSpin->setLayoutDirection(Qt::LeftToRight);
     m_deltaThetaSpin->setRange(0.5, 90.0);
     m_deltaThetaSpin->setDecimals(1);
     m_deltaThetaSpin->setSingleStep(1.0);
@@ -171,13 +181,13 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     m_deltaThetaSpin->setSuffix(QStringLiteral("°"));
     m_deltaThetaSpin->setMinimumWidth(64);
 
-    inputRow->addWidget(xcLabel);
+    inputRow->addWidget(m_xcLabel);
     inputRow->addWidget(m_xcSpin);
     inputRow->addSpacing(4);
-    inputRow->addWidget(ycLabel);
+    inputRow->addWidget(m_ycLabel);
     inputRow->addWidget(m_ycSpin);
     inputRow->addSpacing(6);
-    inputRow->addWidget(rLabel);
+    inputRow->addWidget(m_rLabel);
     inputRow->addWidget(m_radiusSpin);
     inputRow->addSpacing(8);
     inputRow->addWidget(m_deltaThetaLabel);
@@ -230,16 +240,16 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     infoLayout->setContentsMargins(12, 8, 12, 8);
     infoLayout->setSpacing(5);
 
-    auto* infoHeading = new QLabel(tr("Current Step Details"), infoCard);
-    infoHeading->setObjectName(QStringLiteral("panelHeading"));
-    infoLayout->addWidget(infoHeading);
+    m_infoHeading = new QLabel(tr("Current Step Details"), infoCard);
+    m_infoHeading->setObjectName(QStringLiteral("panelHeading"));
+    infoLayout->addWidget(m_infoHeading);
 
     auto* infoGrid = new QGridLayout();
     infoGrid->setContentsMargins(0, 0, 0, 0);
     infoGrid->setHorizontalSpacing(10);
     infoGrid->setVerticalSpacing(2);
 
-    auto addInfoRow = [infoGrid, infoCard](int row, const QString& keyText, QLabel** outVal, const QString& objName) {
+    auto addInfoRow = [infoGrid, infoCard](int row, const QString& keyText, QLabel** outKey, QLabel** outVal, const QString& objName) {
         auto* keyLbl = new QLabel(keyText, infoCard);
         keyLbl->setObjectName(QStringLiteral("infoKeyLabel"));
         auto* valLbl = new QLabel(QStringLiteral("-"), infoCard);
@@ -247,14 +257,17 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
         valLbl->setProperty("infoValue", true);
         infoGrid->addWidget(keyLbl, row, 0);
         infoGrid->addWidget(valLbl, row, 1);
+        *outKey = keyLbl;
         *outVal = valLbl;
     };
 
-    addInfoRow(0, tr("Step:"), &m_stepValue, QStringLiteral("lblCircleStepValue"));
-    addInfoRow(1, tr("Local Point:"), &m_localPointValue, QStringLiteral("lblCircleLocalValue"));
-    addInfoRow(2, tr("Algorithm:"), &m_algorithmValue, QStringLiteral("lblCircleAlgorithmValue"));
-    addInfoRow(3, tr("Decision:"), &m_decisionValue, QStringLiteral("lblCircleDecisionValue"));
-    addInfoRow(4, tr("Pixels in Step:"), &m_pixelsCountValue, QStringLiteral("lblCirclePixelsValue"));
+    addInfoRow(0, tr("Step:"), &m_stepKeyLabel, &m_stepValue, QStringLiteral("lblCircleStepValue"));
+    addInfoRow(1, tr("Local Point:"), &m_localKeyLabel, &m_localPointValue, QStringLiteral("lblCircleLocalValue"));
+    addInfoRow(2, tr("Algorithm:"), &m_algoKeyLabel, &m_algorithmValue, QStringLiteral("lblCircleAlgorithmValue"));
+    addInfoRow(3, tr("Decision:"), &m_decisionKeyLabel, &m_decisionValue, QStringLiteral("lblCircleDecisionValue"));
+    addInfoRow(4, tr("Pixels in Step:"), &m_pixelsKeyLabel, &m_pixelsCountValue, QStringLiteral("lblCirclePixelsValue"));
+    m_localPointValue->setLayoutDirection(Qt::LeftToRight);
+    m_decisionValue->setLayoutDirection(Qt::LeftToRight);
     infoGrid->setColumnStretch(1, 1);
 
     m_explanationValue = new QLabel(QStringLiteral("-"), infoCard);
@@ -272,9 +285,9 @@ CircleDrawingWorkspace::CircleDrawingWorkspace(QWidget* parent)
     tableLayout->setContentsMargins(12, 8, 12, 8);
     tableLayout->setSpacing(5);
 
-    auto* tableHeading = new QLabel(tr("Step Calculation Table"), tableCard);
-    tableHeading->setObjectName(QStringLiteral("panelHeading"));
-    tableLayout->addWidget(tableHeading);
+    m_tableHeading = new QLabel(tr("Step Calculation Table"), tableCard);
+    m_tableHeading->setObjectName(QStringLiteral("panelHeading"));
+    tableLayout->addWidget(m_tableHeading);
 
     m_stepTable = new QTableWidget(tableCard);
     m_stepTable->setObjectName(QStringLiteral("stepTable"));
@@ -641,7 +654,10 @@ void CircleDrawingWorkspace::applyStepToUi(int index)
 
     {
         const QSignalBlocker blocker(m_stepTable);
-        m_stepTable->selectRow(index);
+        const QSignalBlocker selBlocker(m_stepTable->selectionModel());
+        const int colCount = m_stepTable->columnCount();
+        const int col = (colCount > 0) ? std::clamp(m_stepTable->currentColumn(), 0, colCount - 1) : 0;
+        m_stepTable->setCurrentCell(index, col, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         if (QTableWidgetItem* item = m_stepTable->item(index, 0)) {
             m_stepTable->scrollToItem(item);
         }
@@ -657,7 +673,7 @@ void CircleDrawingWorkspace::applyStepToUi(int index)
             ? QStringLiteral("d")
             : QStringLiteral("p");
         m_decisionValue->setText(
-            QStringLiteral("%1: %2 -> %3 (%4)")
+            tr("%1: %2 -> %3 (%4)")
                 .arg(varName)
                 .arg(*current->decisionBefore)
                 .arg(*current->decisionAfter)
@@ -783,9 +799,6 @@ QString CircleDrawingWorkspace::buildStepExplanation(const CircleStep& step) con
         const std::int64_t pAfter = step.decisionAfter.value_or(0);
         const std::int64_t lx = step.localPoint.x;
         const std::int64_t ly = step.localPoint.y;
-        const QString initNote = (step.stepIndex == 0)
-            ? tr("Initialized (x, y) = (0, %1) and p0 = 1 - r = %2. ").arg(m_trace.radius).arg(m_trace.initialDecisionParameter)
-            : QString();
         const QString branch = (pBefore < 0)
             ? tr("p = %1 < 0 -> select E (%2, %3), p_next = p + 2x + 3 = %1 + 2(%4) + 3 = %5")
                   .arg(pBefore)
@@ -800,9 +813,18 @@ QString CircleDrawingWorkspace::buildStepExplanation(const CircleStep& step) con
                   .arg(lx)
                   .arg(ly)
                   .arg(pAfter);
-        return tr("Step %1: %2Plotted (%3, %4) across 8 octants (%5 unique active; axis/diagonal duplicates removed). %6.")
+        if (step.stepIndex == 0) {
+            return tr("Step %1: Initialized (x, y) = (0, %2) and p0 = 1 - r = %3. Plotted (%4, %5) across 8 octants (%6 unique active; axis/diagonal duplicates removed). %7.")
+                .arg(displayStep)
+                .arg(m_trace.radius)
+                .arg(m_trace.initialDecisionParameter)
+                .arg(lx)
+                .arg(ly)
+                .arg(step.activePixels.size())
+                .arg(branch);
+        }
+        return tr("Step %1: Plotted (%2, %3) across 8 octants (%4 unique active; axis/diagonal duplicates removed). %5.")
             .arg(displayStep)
-            .arg(initNote)
             .arg(lx)
             .arg(ly)
             .arg(step.activePixels.size())
@@ -814,11 +836,6 @@ QString CircleDrawingWorkspace::buildStepExplanation(const CircleStep& step) con
         const std::int64_t dAfter = step.decisionAfter.value_or(0);
         const std::int64_t lx = step.localPoint.x;
         const std::int64_t ly = step.localPoint.y;
-        const QString initNote = (step.stepIndex == 0)
-            ? tr("Initialized (x, y) = (0, %1) with Bresenham's d0 = 3 - 2r = %2 (distinct from Midpoint's p0 = 1 - r). ")
-                  .arg(m_trace.radius)
-                  .arg(m_trace.initialDecisionParameter)
-            : QString();
         const QString branch = (dBefore < 0)
             ? tr("d = %1 < 0 -> select E (%2, %3), d_next = d + 4x + 6 = %1 + 4(%4) + 6 = %5")
                   .arg(dBefore)
@@ -833,9 +850,18 @@ QString CircleDrawingWorkspace::buildStepExplanation(const CircleStep& step) con
                   .arg(lx)
                   .arg(ly)
                   .arg(dAfter);
-        return tr("Step %1: %2Plotted (%3, %4) via 8-way symmetry (%5 unique active; duplicates removed). %6.")
+        if (step.stepIndex == 0) {
+            return tr("Step %1: Initialized (x, y) = (0, %2) with Bresenham's d0 = 3 - 2r = %3 (distinct from Midpoint's p0 = 1 - r). Plotted (%4, %5) via 8-way symmetry (%6 unique active; duplicates removed). %7.")
+                .arg(displayStep)
+                .arg(m_trace.radius)
+                .arg(m_trace.initialDecisionParameter)
+                .arg(lx)
+                .arg(ly)
+                .arg(step.activePixels.size())
+                .arg(branch);
+        }
+        return tr("Step %1: Plotted (%2, %3) via 8-way symmetry (%4 unique active; duplicates removed). %5.")
             .arg(displayStep)
-            .arg(initNote)
             .arg(lx)
             .arg(ly)
             .arg(step.activePixels.size())
@@ -860,4 +886,92 @@ Rect2d CircleDrawingWorkspace::computeWorldBounds(const Point2i& center, int rad
         static_cast<double>(maxX),
         static_cast<double>(maxY)
     };
+}
+
+void CircleDrawingWorkspace::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::LanguageChange) {
+        retranslateUi();
+    }
+}
+
+void CircleDrawingWorkspace::retranslateUi()
+{
+    m_algoLabel->setText(tr("Algorithm:"));
+    m_exampleLabel->setText(tr("Example:"));
+    m_xcLabel->setText(tr("Xc:"));
+    m_ycLabel->setText(tr("Yc:"));
+    m_rLabel->setText(tr("R:"));
+    m_deltaThetaLabel->setText(tr("Step Angle:"));
+    m_legendIdealLabel->setText(tr("Ideal Circle"));
+    m_legendPlottedLabel->setText(tr("Plotted Pixel"));
+    m_legendActiveLabel->setText(tr("Active Group"));
+    m_runButton->setText(tr("Run Algorithm"));
+
+    {
+        const QSignalBlocker blocker(m_algorithmCombo);
+        if (m_algorithmCombo->count() >= 5) {
+            m_algorithmCombo->setItemText(0, tr("Direct Cartesian"));
+            m_algorithmCombo->setItemText(1, tr("Polar"));
+            m_algorithmCombo->setItemText(2, tr("Incremental Polar"));
+            m_algorithmCombo->setItemText(3, tr("Midpoint"));
+            m_algorithmCombo->setItemText(4, tr("Bresenham"));
+        }
+    }
+    {
+        const QSignalBlocker blocker(m_exampleCombo);
+        if (m_exampleCombo->count() >= 4) {
+            m_exampleCombo->setItemText(0, tr("Lecture Example"));
+            m_exampleCombo->setItemText(1, tr("Standard Circle"));
+            m_exampleCombo->setItemText(2, tr("Off-Center Circle"));
+            m_exampleCombo->setItemText(3, tr("Custom"));
+        }
+    }
+
+    m_infoHeading->setText(tr("Current Step Details"));
+    m_stepKeyLabel->setText(tr("Step:"));
+    m_localKeyLabel->setText(tr("Local Point:"));
+    m_algoKeyLabel->setText(tr("Algorithm:"));
+    m_decisionKeyLabel->setText(tr("Decision:"));
+    m_pixelsKeyLabel->setText(tr("Pixels in Step:"));
+    m_tableHeading->setText(tr("Step Calculation Table"));
+
+    const int savedRow = m_stepTable->currentRow();
+    const int savedCol = m_stepTable->currentColumn();
+    m_stepTable->setHorizontalHeaderLabels({
+        tr("Step"),
+        tr("Local"),
+        tr("Calc / Angle"),
+        tr("P/d Before"),
+        tr("Move"),
+        tr("P/d After"),
+        tr("New")
+    });
+
+    if (m_traceValid) {
+        updateParametersSummary();
+        {
+            const QSignalBlocker tableBlocker(m_stepTable);
+            const QSignalBlocker selBlocker(m_stepTable->selectionModel());
+            for (int row = 0; row < m_stepTable->rowCount(); ++row) {
+                const CircleStep* step = m_trace.stepAt(row);
+                if (!step) {
+                    continue;
+                }
+                if (QTableWidgetItem* item = m_stepTable->item(row, 4)) {
+                    item->setText(movementDisplayName(step->movement));
+                }
+            }
+            if (savedRow >= 0 && savedRow < m_stepTable->rowCount()) {
+                m_stepTable->setCurrentCell(savedRow, std::max(0, savedCol),
+                                            QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            }
+        }
+        applyStepToUi(m_playbackBar->currentStep());
+    } else {
+        m_summaryLabel->setText(tr("Parameters modified — click Run Algorithm to generate a fresh trace."));
+        m_algorithmValue->setText(algorithmDisplayName(selectedAlgorithm()));
+        m_explanationValue->setText(tr("No active trace. Press Run Algorithm to execute."));
+    }
 }

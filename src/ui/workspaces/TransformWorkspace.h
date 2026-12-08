@@ -74,16 +74,45 @@ private:
     QString buildStepExplanation(const TransformStep& step) const;
     Rect2d computeWorldBounds(const TransformTrace& trace) const;
     void updateResponsiveLayout();
+    void retranslateUi();
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
 
     std::vector<TransformOperation> m_operations;
     TransformTrace m_trace;
     bool m_traceValid = false;
+    bool m_invalidPolygonError = false;
+
+    // Labels for retranslation
+    QLabel* m_shapeHeading = nullptr;
+    QLabel* m_presetLabel = nullptr;
+    QLabel* m_opHeading = nullptr;
+    QLabel* m_exampleLabel = nullptr;
+    QLabel* m_typeLabel = nullptr;
+    QLabel* m_txLabel = nullptr;
+    QLabel* m_tyLabel = nullptr;
+    QLabel* m_sxLabel = nullptr;
+    QLabel* m_syLabel = nullptr;
+    QLabel* m_angleLabel = nullptr;
+    QLabel* m_pivotXLabel = nullptr;
+    QLabel* m_pivotYLabel = nullptr;
+    QLabel* m_reflAxisLabel = nullptr;
+    QLabel* m_shearModeLabel = nullptr;
+    QLabel* m_shearFactorLabel = nullptr;
+    QLabel* m_orderHintLabel = nullptr;
+    QLabel* m_legendOriginalLabel = nullptr;
+    QLabel* m_legendTransformedLabel = nullptr;
+    QLabel* m_detailsHeading = nullptr;
+    QLabel* m_stepKeyLabel = nullptr;
+    QLabel* m_opKeyLabel = nullptr;
+    QLabel* m_appliedMatrixHeading = nullptr;
+    QLabel* m_compositeMatrixHeading = nullptr;
+    QLabel* m_traceHeading = nullptr;
 
     // Shape editor
     QComboBox* m_presetCombo = nullptr;

@@ -7,11 +7,13 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLocale>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -29,7 +31,8 @@ namespace {
 QWidget* createEllipseLegendSwatch(const QString& colorHex,
                                    const QString& borderHex,
                                    const QString& labelText,
-                                   QWidget* parent)
+                                   QWidget* parent,
+                                   QLabel** outLabel = nullptr)
 {
     auto* item = new QWidget(parent);
     auto* layout = new QHBoxLayout(item);
@@ -44,6 +47,9 @@ QWidget* createEllipseLegendSwatch(const QString& colorHex,
 
     auto* label = new QLabel(labelText, item);
     label->setObjectName(QStringLiteral("legendText"));
+    if (outLabel) {
+        *outLabel = label;
+    }
 
     layout->addWidget(swatch);
     layout->addWidget(label);
@@ -54,6 +60,8 @@ QSpinBox* createEllipseSpinBox(int minVal, int maxVal, int defaultVal, const QSt
 {
     auto* spin = new QSpinBox(parent);
     spin->setObjectName(objectName);
+    spin->setLocale(QLocale::c());
+    spin->setLayoutDirection(Qt::LeftToRight);
     spin->setRange(minVal, maxVal);
     spin->setValue(defaultVal);
     spin->setMinimumWidth(52);
@@ -94,8 +102,8 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     headerGrid->setHorizontalSpacing(8);
     headerGrid->setVerticalSpacing(5);
 
-    auto* algoLabel = new QLabel(tr("Algorithm:"), controlCard);
-    algoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_algoLabel = new QLabel(tr("Algorithm:"), controlCard);
+    m_algoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
     m_algorithmCombo = new QComboBox(controlCard);
     m_algorithmCombo->setObjectName(QStringLiteral("comboEllipseAlgorithm"));
@@ -111,14 +119,14 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     legendRow->setContentsMargins(0, 0, 0, 0);
     legendRow->setSpacing(10);
     legendRow->addWidget(createEllipseLegendSwatch(
-        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Ellipse"), legendWidget));
+        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Ellipse"), legendWidget, &m_legendIdealLabel));
     legendRow->addWidget(createEllipseLegendSwatch(
-        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), legendWidget));
+        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), legendWidget, &m_legendPlottedLabel));
     legendRow->addWidget(createEllipseLegendSwatch(
-        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Group"), legendWidget));
+        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Group"), legendWidget, &m_legendActiveLabel));
 
-    auto* exampleLabel = new QLabel(tr("Example:"), controlCard);
-    exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_exampleLabel = new QLabel(tr("Example:"), controlCard);
+    m_exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
     m_exampleCombo = new QComboBox(controlCard);
     m_exampleCombo->setObjectName(QStringLiteral("comboEllipseExample"));
@@ -134,10 +142,10 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     m_runButton->setCursor(Qt::PointingHandCursor);
     m_runButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-    headerGrid->addWidget(algoLabel, 0, 0);
+    headerGrid->addWidget(m_algoLabel, 0, 0);
     headerGrid->addWidget(m_algorithmCombo, 0, 1);
     headerGrid->addWidget(legendWidget, 0, 3, Qt::AlignRight | Qt::AlignVCenter);
-    headerGrid->addWidget(exampleLabel, 1, 0);
+    headerGrid->addWidget(m_exampleLabel, 1, 0);
     headerGrid->addWidget(m_exampleCombo, 1, 1);
     headerGrid->addWidget(m_runButton, 1, 3, Qt::AlignRight | Qt::AlignVCenter);
     headerGrid->setColumnStretch(2, 1);
@@ -146,20 +154,20 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     inputRow->setContentsMargins(0, 0, 0, 0);
     inputRow->setSpacing(6);
 
-    auto* xcLabel = new QLabel(tr("Xc:"), controlCard);
-    xcLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_xcLabel = new QLabel(tr("Xc:"), controlCard);
+    m_xcLabel->setObjectName(QStringLiteral("inputFieldLabel"));
     m_xcSpin = createEllipseSpinBox(-100, 100, 0, QStringLiteral("spinEllipseXc"), controlCard);
 
-    auto* ycLabel = new QLabel(tr("Yc:"), controlCard);
-    ycLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_ycLabel = new QLabel(tr("Yc:"), controlCard);
+    m_ycLabel->setObjectName(QStringLiteral("inputFieldLabel"));
     m_ycSpin = createEllipseSpinBox(-100, 100, 0, QStringLiteral("spinEllipseYc"), controlCard);
 
-    auto* rxLabel = new QLabel(tr("Rx:"), controlCard);
-    rxLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_rxLabel = new QLabel(tr("Rx:"), controlCard);
+    m_rxLabel->setObjectName(QStringLiteral("inputFieldLabel"));
     m_rxSpin = createEllipseSpinBox(0, 100, 8, QStringLiteral("spinEllipseRx"), controlCard);
 
-    auto* ryLabel = new QLabel(tr("Ry:"), controlCard);
-    ryLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_ryLabel = new QLabel(tr("Ry:"), controlCard);
+    m_ryLabel->setObjectName(QStringLiteral("inputFieldLabel"));
     m_rySpin = createEllipseSpinBox(0, 100, 5, QStringLiteral("spinEllipseRy"), controlCard);
 
     m_deltaThetaLabel = new QLabel(tr("Step Angle:"), controlCard);
@@ -167,6 +175,8 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
 
     m_deltaThetaSpin = new QDoubleSpinBox(controlCard);
     m_deltaThetaSpin->setObjectName(QStringLiteral("spinEllipseDeltaTheta"));
+    m_deltaThetaSpin->setLocale(QLocale::c());
+    m_deltaThetaSpin->setLayoutDirection(Qt::LeftToRight);
     m_deltaThetaSpin->setRange(0.5, 90.0);
     m_deltaThetaSpin->setDecimals(1);
     m_deltaThetaSpin->setSingleStep(1.0);
@@ -174,16 +184,16 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     m_deltaThetaSpin->setSuffix(QStringLiteral("°"));
     m_deltaThetaSpin->setMinimumWidth(62);
 
-    inputRow->addWidget(xcLabel);
+    inputRow->addWidget(m_xcLabel);
     inputRow->addWidget(m_xcSpin);
     inputRow->addSpacing(2);
-    inputRow->addWidget(ycLabel);
+    inputRow->addWidget(m_ycLabel);
     inputRow->addWidget(m_ycSpin);
     inputRow->addSpacing(4);
-    inputRow->addWidget(rxLabel);
+    inputRow->addWidget(m_rxLabel);
     inputRow->addWidget(m_rxSpin);
     inputRow->addSpacing(2);
-    inputRow->addWidget(ryLabel);
+    inputRow->addWidget(m_ryLabel);
     inputRow->addWidget(m_rySpin);
     inputRow->addSpacing(6);
     inputRow->addWidget(m_deltaThetaLabel);
@@ -236,16 +246,16 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     infoLayout->setContentsMargins(12, 8, 12, 8);
     infoLayout->setSpacing(5);
 
-    auto* infoHeading = new QLabel(tr("Current Step Details"), infoCard);
-    infoHeading->setObjectName(QStringLiteral("panelHeading"));
-    infoLayout->addWidget(infoHeading);
+    m_infoHeading = new QLabel(tr("Current Step Details"), infoCard);
+    m_infoHeading->setObjectName(QStringLiteral("panelHeading"));
+    infoLayout->addWidget(m_infoHeading);
 
     auto* infoGrid = new QGridLayout();
     infoGrid->setContentsMargins(0, 0, 0, 0);
     infoGrid->setHorizontalSpacing(10);
     infoGrid->setVerticalSpacing(2);
 
-    auto addInfoRow = [infoGrid, infoCard](int row, const QString& keyText, QLabel** outVal, const QString& objName) {
+    auto addInfoRow = [infoGrid, infoCard](int row, const QString& keyText, QLabel** outKey, QLabel** outVal, const QString& objName) {
         auto* keyLbl = new QLabel(keyText, infoCard);
         keyLbl->setObjectName(QStringLiteral("infoKeyLabel"));
         auto* valLbl = new QLabel(QStringLiteral("-"), infoCard);
@@ -253,15 +263,18 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
         valLbl->setProperty("infoValue", true);
         infoGrid->addWidget(keyLbl, row, 0);
         infoGrid->addWidget(valLbl, row, 1);
+        *outKey = keyLbl;
         *outVal = valLbl;
     };
 
-    addInfoRow(0, tr("Step:"), &m_stepValue, QStringLiteral("lblEllipseStepValue"));
-    addInfoRow(1, tr("Region / Local:"), &m_regionLocalValue, QStringLiteral("lblEllipseRegionLocalValue"));
-    addInfoRow(2, tr("Algorithm:"), &m_algorithmValue, QStringLiteral("lblEllipseAlgorithmValue"));
-    addInfoRow(3, tr("dx / dy:"), &m_dxDyValue, QStringLiteral("lblEllipseDxDyValue"));
-    addInfoRow(4, tr("Decision:"), &m_decisionValue, QStringLiteral("lblEllipseDecisionValue"));
-    addInfoRow(5, tr("Pixels in Step:"), &m_pixelsCountValue, QStringLiteral("lblEllipsePixelsValue"));
+    addInfoRow(0, tr("Step:"), &m_stepKeyLabel, &m_stepValue, QStringLiteral("lblEllipseStepValue"));
+    addInfoRow(1, tr("Region / Local:"), &m_regionLocalKeyLabel, &m_regionLocalValue, QStringLiteral("lblEllipseRegionLocalValue"));
+    addInfoRow(2, tr("Algorithm:"), &m_algoKeyLabel, &m_algorithmValue, QStringLiteral("lblEllipseAlgorithmValue"));
+    addInfoRow(3, tr("dx / dy:"), &m_dxDyKeyLabel, &m_dxDyValue, QStringLiteral("lblEllipseDxDyValue"));
+    addInfoRow(4, tr("Decision:"), &m_decisionKeyLabel, &m_decisionValue, QStringLiteral("lblEllipseDecisionValue"));
+    addInfoRow(5, tr("Pixels in Step:"), &m_pixelsKeyLabel, &m_pixelsCountValue, QStringLiteral("lblEllipsePixelsValue"));
+    m_dxDyValue->setLayoutDirection(Qt::LeftToRight);
+    m_decisionValue->setLayoutDirection(Qt::LeftToRight);
     infoGrid->setColumnStretch(1, 1);
 
     m_explanationValue = new QLabel(QStringLiteral("-"), infoCard);
@@ -279,9 +292,9 @@ EllipseDrawingWorkspace::EllipseDrawingWorkspace(QWidget* parent)
     tableLayout->setContentsMargins(12, 8, 12, 8);
     tableLayout->setSpacing(5);
 
-    auto* tableHeading = new QLabel(tr("Step Calculation Table"), tableCard);
-    tableHeading->setObjectName(QStringLiteral("panelHeading"));
-    tableLayout->addWidget(tableHeading);
+    m_tableHeading = new QLabel(tr("Step Calculation Table"), tableCard);
+    m_tableHeading->setObjectName(QStringLiteral("panelHeading"));
+    tableLayout->addWidget(m_tableHeading);
 
     m_stepTable = new QTableWidget(tableCard);
     m_stepTable->setObjectName(QStringLiteral("stepTable"));
@@ -533,20 +546,34 @@ void EllipseDrawingWorkspace::updateParametersSummary()
     }
 
     if (m_trace.isDegenerate) {
-        QString degenKind = tr("Single Point");
         if (m_trace.rx == 0 && m_trace.ry > 0) {
-            degenKind = tr("Vertical Line");
+            m_summaryLabel->setText(
+                tr("%1 (Degenerate Vertical Line): center = (%2, %3), rx = %4, ry = %5, steps = %6")
+                    .arg(algorithmDisplayName(m_trace.algorithm))
+                    .arg(m_trace.center.x)
+                    .arg(m_trace.center.y)
+                    .arg(m_trace.rx)
+                    .arg(m_trace.ry)
+                    .arg(m_trace.stepCount()));
         } else if (m_trace.ry == 0 && m_trace.rx > 0) {
-            degenKind = tr("Horizontal Line");
+            m_summaryLabel->setText(
+                tr("%1 (Degenerate Horizontal Line): center = (%2, %3), rx = %4, ry = %5, steps = %6")
+                    .arg(algorithmDisplayName(m_trace.algorithm))
+                    .arg(m_trace.center.x)
+                    .arg(m_trace.center.y)
+                    .arg(m_trace.rx)
+                    .arg(m_trace.ry)
+                    .arg(m_trace.stepCount()));
+        } else {
+            m_summaryLabel->setText(
+                tr("%1 (Degenerate Single Point): center = (%2, %3), rx = %4, ry = %5, steps = %6")
+                    .arg(algorithmDisplayName(m_trace.algorithm))
+                    .arg(m_trace.center.x)
+                    .arg(m_trace.center.y)
+                    .arg(m_trace.rx)
+                    .arg(m_trace.ry)
+                    .arg(m_trace.stepCount()));
         }
-        m_summaryLabel->setText(
-            tr("%1 (Degenerate %2): center = (%3, %4), rx = %5, ry = %6, steps = %7")
-                .arg(algorithmDisplayName(m_trace.algorithm), degenKind)
-                .arg(m_trace.center.x)
-                .arg(m_trace.center.y)
-                .arg(m_trace.rx)
-                .arg(m_trace.ry)
-                .arg(m_trace.stepCount()));
         return;
     }
 
@@ -688,7 +715,10 @@ void EllipseDrawingWorkspace::applyStepToUi(int index)
 
     {
         const QSignalBlocker blocker(m_stepTable);
-        m_stepTable->selectRow(index);
+        const QSignalBlocker selBlocker(m_stepTable->selectionModel());
+        const int colCount = m_stepTable->columnCount();
+        const int col = (colCount > 0) ? std::clamp(m_stepTable->currentColumn(), 0, colCount - 1) : 0;
+        m_stepTable->setCurrentCell(index, col, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         if (QTableWidgetItem* item = m_stepTable->item(index, 0)) {
             m_stepTable->scrollToItem(item);
         }
@@ -697,7 +727,7 @@ void EllipseDrawingWorkspace::applyStepToUi(int index)
     m_stepValue->setText(tr("Step %1 / %2").arg(index + 1).arg(m_trace.stepCount()));
     if (current->region != EllipseRegion::None) {
         m_regionLocalValue->setText(
-            QStringLiteral("%1 — (%2, %3)")
+            tr("%1 — (%2, %3)")
                 .arg(regionDisplayName(current->region))
                 .arg(current->localPoint.x)
                 .arg(current->localPoint.y));
@@ -719,7 +749,7 @@ void EllipseDrawingWorkspace::applyStepToUi(int index)
             ? QStringLiteral("p2")
             : QStringLiteral("p1");
         m_decisionValue->setText(
-            QStringLiteral("%1: %2 -> %3 (%4)")
+            tr("%1: %2 -> %3 (%4)")
                 .arg(pLabel,
                      formatDecisionParameter(*current->decisionBefore),
                      formatDecisionParameter(*current->decisionAfter),
@@ -851,11 +881,6 @@ QString EllipseDrawingWorkspace::buildStepExplanation(const EllipseStep& step) c
         if (step.region == EllipseRegion::Region1) {
             const std::int64_t dxNext = dxBefore + 2 * rySq;
             const std::int64_t dyNext = (pBefore < 0.0) ? dyBefore : (dyBefore - 2 * rxSq);
-            const QString initNote = (step.stepIndex == 0)
-                ? tr("Start (0, %1), p1_0 = ry^2 - rx^2*ry + 0.25*rx^2 = %2. ")
-                      .arg(m_trace.ry)
-                      .arg(formatDecisionParameter(m_trace.initialP1))
-                : QString();
             const QString branch = (pBefore < 0.0)
                 ? tr("p1 = %1 < 0 -> choose E (%2, %3), p1_next = p1 + dx_next + ry^2 = %1 + %4 + %5 = %6")
                       .arg(formatDecisionParameter(pBefore))
@@ -874,39 +899,70 @@ QString EllipseDrawingWorkspace::buildStepExplanation(const EllipseStep& step) c
                       .arg(formatDecisionParameter(pAfter));
 
             const EllipseStep* nextStep = m_trace.stepAt(step.stepIndex + 1);
-            const QString transitionNote = (nextStep && nextStep->region == EllipseRegion::Region2 && m_trace.initialP2.has_value())
-                ? tr(" After this update 2*ry^2*x >= 2*rx^2*y, transitioning to Region 2 at (%1, %2) with "
-                     "p2_0 = ry^2*(x+0.5)^2 + rx^2*(y-1)^2 - rx^2*ry^2 = %3.")
-                      .arg(nextStep->localPoint.x)
-                      .arg(nextStep->localPoint.y)
-                      .arg(formatDecisionParameter(*m_trace.initialP2))
-                : QString();
+            const bool transitionsToR2 = (nextStep && nextStep->region == EllipseRegion::Region2 && m_trace.initialP2.has_value());
 
-            return tr("Step %1 [Region 1: 2*ry^2*x=%2 < 2*rx^2*y=%3]: %4Plotted (%5, %6) via 4-way symmetry "
-                      "(%7 unique; diagonal symmetry invalid when rx != ry). %8.%9")
+            if (step.stepIndex == 0 && transitionsToR2) {
+                return tr("Step %1 [Region 1: 2*ry^2*x=%2 < 2*rx^2*y=%3]: Start (0, %4), p1_0 = ry^2 - rx^2*ry + 0.25*rx^2 = %5. "
+                          "Plotted (%6, %7) via 4-way symmetry (%8 unique; diagonal symmetry invalid when rx != ry). %9. "
+                          "After this update 2*ry^2*x >= 2*rx^2*y, transitioning to Region 2 at (%10, %11) with "
+                          "p2_0 = ry^2*(x+0.5)^2 + rx^2*(y-1)^2 - rx^2*ry^2 = %12.")
+                    .arg(displayStep)
+                    .arg(dxBefore)
+                    .arg(dyBefore)
+                    .arg(m_trace.ry)
+                    .arg(formatDecisionParameter(m_trace.initialP1))
+                    .arg(lx)
+                    .arg(ly)
+                    .arg(step.activePixels.size())
+                    .arg(branch)
+                    .arg(nextStep->localPoint.x)
+                    .arg(nextStep->localPoint.y)
+                    .arg(formatDecisionParameter(*m_trace.initialP2));
+            }
+            if (step.stepIndex == 0) {
+                return tr("Step %1 [Region 1: 2*ry^2*x=%2 < 2*rx^2*y=%3]: Start (0, %4), p1_0 = ry^2 - rx^2*ry + 0.25*rx^2 = %5. "
+                          "Plotted (%6, %7) via 4-way symmetry (%8 unique; diagonal symmetry invalid when rx != ry). %9.")
+                    .arg(displayStep)
+                    .arg(dxBefore)
+                    .arg(dyBefore)
+                    .arg(m_trace.ry)
+                    .arg(formatDecisionParameter(m_trace.initialP1))
+                    .arg(lx)
+                    .arg(ly)
+                    .arg(step.activePixels.size())
+                    .arg(branch);
+            }
+            if (transitionsToR2) {
+                return tr("Step %1 [Region 1: 2*ry^2*x=%2 < 2*rx^2*y=%3]: Plotted (%4, %5) via 4-way symmetry "
+                          "(%6 unique; diagonal symmetry invalid when rx != ry). %7. "
+                          "After this update 2*ry^2*x >= 2*rx^2*y, transitioning to Region 2 at (%8, %9) with "
+                          "p2_0 = ry^2*(x+0.5)^2 + rx^2*(y-1)^2 - rx^2*ry^2 = %10.")
+                    .arg(displayStep)
+                    .arg(dxBefore)
+                    .arg(dyBefore)
+                    .arg(lx)
+                    .arg(ly)
+                    .arg(step.activePixels.size())
+                    .arg(branch)
+                    .arg(nextStep->localPoint.x)
+                    .arg(nextStep->localPoint.y)
+                    .arg(formatDecisionParameter(*m_trace.initialP2));
+            }
+            return tr("Step %1 [Region 1: 2*ry^2*x=%2 < 2*rx^2*y=%3]: Plotted (%4, %5) via 4-way symmetry "
+                      "(%6 unique; diagonal symmetry invalid when rx != ry). %7.")
                 .arg(displayStep)
                 .arg(dxBefore)
                 .arg(dyBefore)
-                .arg(initNote)
                 .arg(lx)
                 .arg(ly)
                 .arg(step.activePixels.size())
-                .arg(branch, transitionNote);
+                .arg(branch);
         }
 
         const std::int64_t dyNext = dyBefore - 2 * rxSq;
         const std::int64_t dxNext = (pBefore > 0.0) ? dxBefore : (dxBefore + 2 * rySq);
         const EllipseStep* prevStep = m_trace.stepAt(step.stepIndex - 1);
-        const bool firstR2 = (!prevStep || prevStep->region != EllipseRegion::Region2);
-        const QString r2InitNote = firstR2 && m_trace.initialP2.has_value()
-            ? tr("Entered Region 2 (2*ry^2*x=%1 >= 2*rx^2*y=%2) at (%3, %4) with "
-                 "p2_0 = ry^2*(x+0.5)^2 + rx^2*(y-1)^2 - rx^2*ry^2 = %5. ")
-                  .arg(dxBefore)
-                  .arg(dyBefore)
-                  .arg(lx)
-                  .arg(ly)
-                  .arg(formatDecisionParameter(*m_trace.initialP2))
-            : QString();
+        const bool firstR2 = (!prevStep || prevStep->region != EllipseRegion::Region2) && m_trace.initialP2.has_value();
         const QString branch = (pBefore > 0.0)
             ? tr("p2 = %1 > 0 -> choose S (%2, %3), p2_next = p2 + rx^2 - dy_next = %1 + %4 - %5 = %6")
                   .arg(formatDecisionParameter(pBefore))
@@ -924,11 +980,22 @@ QString EllipseDrawingWorkspace::buildStepExplanation(const EllipseStep& step) c
                   .arg(rxSq)
                   .arg(formatDecisionParameter(pAfter));
 
-        return tr("Step %1 [Region 2: dx=%2 >= dy=%3, y>=0]: %4Plotted (%5, %6) via 4-way symmetry (%7 unique). %8.")
+        if (firstR2) {
+            return tr("Step %1 [Region 2: dx=%2 >= dy=%3, y>=0]: Entered Region 2 (2*ry^2*x=%2 >= 2*rx^2*y=%3) at (%4, %5) "
+                      "with p2_0 = ry^2*(x+0.5)^2 + rx^2*(y-1)^2 - rx^2*ry^2 = %6. Plotted (%4, %5) via 4-way symmetry (%7 unique). %8.")
+                .arg(displayStep)
+                .arg(dxBefore)
+                .arg(dyBefore)
+                .arg(lx)
+                .arg(ly)
+                .arg(formatDecisionParameter(*m_trace.initialP2))
+                .arg(step.activePixels.size())
+                .arg(branch);
+        }
+        return tr("Step %1 [Region 2: dx=%2 >= dy=%3, y>=0]: Plotted (%4, %5) via 4-way symmetry (%6 unique). %7.")
             .arg(displayStep)
             .arg(dxBefore)
             .arg(dyBefore)
-            .arg(r2InitNote)
             .arg(lx)
             .arg(ly)
             .arg(step.activePixels.size())
@@ -954,4 +1021,96 @@ Rect2d EllipseDrawingWorkspace::computeWorldBounds(const Point2i& center, int rx
         static_cast<double>(maxX),
         static_cast<double>(maxY)
     };
+}
+
+void EllipseDrawingWorkspace::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::LanguageChange) {
+        retranslateUi();
+    }
+}
+
+void EllipseDrawingWorkspace::retranslateUi()
+{
+    m_algoLabel->setText(tr("Algorithm:"));
+    m_exampleLabel->setText(tr("Example:"));
+    m_xcLabel->setText(tr("Xc:"));
+    m_ycLabel->setText(tr("Yc:"));
+    m_rxLabel->setText(tr("Rx:"));
+    m_ryLabel->setText(tr("Ry:"));
+    m_deltaThetaLabel->setText(tr("Step Angle:"));
+    m_legendIdealLabel->setText(tr("Ideal Ellipse"));
+    m_legendPlottedLabel->setText(tr("Plotted Pixel"));
+    m_legendActiveLabel->setText(tr("Active Group"));
+    m_runButton->setText(tr("Run Algorithm"));
+
+    {
+        const QSignalBlocker blocker(m_algorithmCombo);
+        if (m_algorithmCombo->count() >= 4) {
+            m_algorithmCombo->setItemText(0, tr("Direct Cartesian"));
+            m_algorithmCombo->setItemText(1, tr("Parametric"));
+            m_algorithmCombo->setItemText(2, tr("Polar"));
+            m_algorithmCombo->setItemText(3, tr("Midpoint"));
+        }
+    }
+    {
+        const QSignalBlocker blocker(m_exampleCombo);
+        if (m_exampleCombo->count() >= 3) {
+            m_exampleCombo->setItemText(0, tr("Lecture Midpoint Example"));
+            m_exampleCombo->setItemText(1, tr("Standard Ellipse"));
+            m_exampleCombo->setItemText(2, tr("Custom"));
+        }
+    }
+
+    m_infoHeading->setText(tr("Current Step Details"));
+    m_stepKeyLabel->setText(tr("Step:"));
+    m_regionLocalKeyLabel->setText(tr("Region / Local:"));
+    m_algoKeyLabel->setText(tr("Algorithm:"));
+    m_dxDyKeyLabel->setText(tr("dx / dy:"));
+    m_decisionKeyLabel->setText(tr("Decision:"));
+    m_pixelsKeyLabel->setText(tr("Pixels in Step:"));
+    m_tableHeading->setText(tr("Step Calculation Table"));
+
+    const int savedRow = m_stepTable->currentRow();
+    const int savedCol = m_stepTable->currentColumn();
+    m_stepTable->setHorizontalHeaderLabels({
+        tr("Step"),
+        tr("Region"),
+        tr("Local"),
+        tr("Calc / dx,dy"),
+        tr("P Before"),
+        tr("Move"),
+        tr("P After"),
+        tr("New")
+    });
+
+    if (m_traceValid) {
+        updateParametersSummary();
+        {
+            const QSignalBlocker tableBlocker(m_stepTable);
+            const QSignalBlocker selBlocker(m_stepTable->selectionModel());
+            for (int row = 0; row < m_stepTable->rowCount(); ++row) {
+                const EllipseStep* step = m_trace.stepAt(row);
+                if (!step) {
+                    continue;
+                }
+                if (QTableWidgetItem* regionItem = m_stepTable->item(row, 1)) {
+                    regionItem->setText(regionDisplayName(step->region));
+                }
+                if (QTableWidgetItem* moveItem = m_stepTable->item(row, 5)) {
+                    moveItem->setText(movementDisplayName(step->movement));
+                }
+            }
+            if (savedRow >= 0 && savedRow < m_stepTable->rowCount()) {
+                m_stepTable->setCurrentCell(savedRow, std::max(0, savedCol),
+                                            QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            }
+        }
+        applyStepToUi(m_playbackBar->currentStep());
+    } else {
+        m_summaryLabel->setText(tr("Parameters modified — click Run Algorithm to generate a fresh trace."));
+        m_algorithmValue->setText(algorithmDisplayName(selectedAlgorithm()));
+        m_explanationValue->setText(tr("No active trace. Press Run Algorithm to execute."));
+    }
 }

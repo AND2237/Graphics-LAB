@@ -6,11 +6,13 @@
 
 #include <QAbstractItemView>
 #include <QComboBox>
+#include <QEvent>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLocale>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -27,7 +29,8 @@ namespace {
 QWidget* createLegendSwatch(const QString& colorHex,
                             const QString& borderHex,
                             const QString& labelText,
-                            QWidget* parent)
+                            QWidget* parent,
+                            QLabel** outLabel = nullptr)
 {
     auto* item = new QWidget(parent);
     auto* layout = new QHBoxLayout(item);
@@ -42,6 +45,9 @@ QWidget* createLegendSwatch(const QString& colorHex,
 
     auto* label = new QLabel(labelText, item);
     label->setObjectName(QStringLiteral("legendText"));
+    if (outLabel) {
+        *outLabel = label;
+    }
 
     layout->addWidget(swatch);
     layout->addWidget(label);
@@ -52,6 +58,8 @@ QSpinBox* createCoordSpinBox(int defaultValue, const QString& objectName, QWidge
 {
     auto* spin = new QSpinBox(parent);
     spin->setObjectName(objectName);
+    spin->setLocale(QLocale::c());
+    spin->setLayoutDirection(Qt::LeftToRight);
     spin->setRange(-100, 100);
     spin->setValue(defaultValue);
     spin->setMinimumWidth(56);
@@ -92,8 +100,8 @@ LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
     headerGrid->setHorizontalSpacing(8);
     headerGrid->setVerticalSpacing(5);
 
-    auto* algoLabel = new QLabel(tr("Algorithm:"), controlCard);
-    algoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_algoLabel = new QLabel(tr("Algorithm:"), controlCard);
+    m_algoLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
     m_algorithmCombo = new QComboBox(controlCard);
     m_algorithmCombo->setObjectName(QStringLiteral("comboAlgorithm"));
@@ -106,14 +114,14 @@ LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
     legendRow->setContentsMargins(0, 0, 0, 0);
     legendRow->setSpacing(10);
     legendRow->addWidget(createLegendSwatch(
-        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Line"), legendWidget));
+        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Ideal Line"), legendWidget, &m_legendIdealLabel));
     legendRow->addWidget(createLegendSwatch(
-        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), legendWidget));
+        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Plotted Pixel"), legendWidget, &m_legendPlottedLabel));
     legendRow->addWidget(createLegendSwatch(
-        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Step"), legendWidget));
+        QStringLiteral("#F59E0B"), QStringLiteral("#92400E"), tr("Active Step"), legendWidget, &m_legendActiveLabel));
 
-    auto* exampleLabel = new QLabel(tr("Example:"), controlCard);
-    exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_exampleLabel = new QLabel(tr("Example:"), controlCard);
+    m_exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
     m_exampleCombo = new QComboBox(controlCard);
     m_exampleCombo->setObjectName(QStringLiteral("comboLineExample"));
@@ -127,10 +135,10 @@ LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
     m_runButton->setCursor(Qt::PointingHandCursor);
     m_runButton->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
-    headerGrid->addWidget(algoLabel, 0, 0);
+    headerGrid->addWidget(m_algoLabel, 0, 0);
     headerGrid->addWidget(m_algorithmCombo, 0, 1);
     headerGrid->addWidget(legendWidget, 0, 3, Qt::AlignRight | Qt::AlignVCenter);
-    headerGrid->addWidget(exampleLabel, 1, 0);
+    headerGrid->addWidget(m_exampleLabel, 1, 0);
     headerGrid->addWidget(m_exampleCombo, 1, 1);
     headerGrid->addWidget(m_runButton, 1, 3, Qt::AlignRight | Qt::AlignVCenter);
     headerGrid->setColumnStretch(2, 1);
@@ -139,32 +147,32 @@ LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
     inputRow->setContentsMargins(0, 0, 0, 0);
     inputRow->setSpacing(6);
 
-    auto* x0Label = new QLabel(tr("X0:"), controlCard);
-    x0Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_x0Label = new QLabel(tr("X0:"), controlCard);
+    m_x0Label->setObjectName(QStringLiteral("inputFieldLabel"));
     m_x0Spin = createCoordSpinBox(2, QStringLiteral("spinX0"), controlCard);
 
-    auto* y0Label = new QLabel(tr("Y0:"), controlCard);
-    y0Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_y0Label = new QLabel(tr("Y0:"), controlCard);
+    m_y0Label->setObjectName(QStringLiteral("inputFieldLabel"));
     m_y0Spin = createCoordSpinBox(1, QStringLiteral("spinY0"), controlCard);
 
-    auto* x1Label = new QLabel(tr("X1:"), controlCard);
-    x1Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_x1Label = new QLabel(tr("X1:"), controlCard);
+    m_x1Label->setObjectName(QStringLiteral("inputFieldLabel"));
     m_x1Spin = createCoordSpinBox(9, QStringLiteral("spinX1"), controlCard);
 
-    auto* y1Label = new QLabel(tr("Y1:"), controlCard);
-    y1Label->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_y1Label = new QLabel(tr("Y1:"), controlCard);
+    m_y1Label->setObjectName(QStringLiteral("inputFieldLabel"));
     m_y1Spin = createCoordSpinBox(5, QStringLiteral("spinY1"), controlCard);
 
-    inputRow->addWidget(x0Label);
+    inputRow->addWidget(m_x0Label);
     inputRow->addWidget(m_x0Spin);
     inputRow->addSpacing(4);
-    inputRow->addWidget(y0Label);
+    inputRow->addWidget(m_y0Label);
     inputRow->addWidget(m_y0Spin);
     inputRow->addSpacing(8);
-    inputRow->addWidget(x1Label);
+    inputRow->addWidget(m_x1Label);
     inputRow->addWidget(m_x1Spin);
     inputRow->addSpacing(4);
-    inputRow->addWidget(y1Label);
+    inputRow->addWidget(m_y1Label);
     inputRow->addWidget(m_y1Spin);
     inputRow->addStretch(1);
 
@@ -214,16 +222,16 @@ LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
     infoLayout->setContentsMargins(12, 8, 12, 8);
     infoLayout->setSpacing(5);
 
-    auto* infoHeading = new QLabel(tr("Current Step Details"), infoCard);
-    infoHeading->setObjectName(QStringLiteral("panelHeading"));
-    infoLayout->addWidget(infoHeading);
+    m_infoHeading = new QLabel(tr("Current Step Details"), infoCard);
+    m_infoHeading->setObjectName(QStringLiteral("panelHeading"));
+    infoLayout->addWidget(m_infoHeading);
 
     auto* infoGrid = new QGridLayout();
     infoGrid->setContentsMargins(0, 0, 0, 0);
     infoGrid->setHorizontalSpacing(10);
     infoGrid->setVerticalSpacing(2);
 
-    auto addInfoRow = [infoGrid, infoCard](int row, const QString& keyText, QLabel** outVal, const QString& objName) {
+    auto addInfoRow = [infoGrid, infoCard](int row, const QString& keyText, QLabel** outKey, QLabel** outVal, const QString& objName) {
         auto* keyLbl = new QLabel(keyText, infoCard);
         keyLbl->setObjectName(QStringLiteral("infoKeyLabel"));
         auto* valLbl = new QLabel(QStringLiteral("-"), infoCard);
@@ -231,14 +239,17 @@ LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
         valLbl->setProperty("infoValue", true);
         infoGrid->addWidget(keyLbl, row, 0);
         infoGrid->addWidget(valLbl, row, 1);
+        *outKey = keyLbl;
         *outVal = valLbl;
     };
 
-    addInfoRow(0, tr("Step:"), &m_stepValue, QStringLiteral("lblStepValue"));
-    addInfoRow(1, tr("Selected Pixel:"), &m_pixelValue, QStringLiteral("lblPixelValue"));
-    addInfoRow(2, tr("Algorithm:"), &m_algorithmValue, QStringLiteral("lblAlgorithmValue"));
-    addInfoRow(3, tr("Decision P:"), &m_decisionValue, QStringLiteral("lblDecisionValue"));
-    addInfoRow(4, tr("Movement:"), &m_movementValue, QStringLiteral("lblMovementValue"));
+    addInfoRow(0, tr("Step:"), &m_stepKeyLabel, &m_stepValue, QStringLiteral("lblStepValue"));
+    addInfoRow(1, tr("Selected Pixel:"), &m_pixelKeyLabel, &m_pixelValue, QStringLiteral("lblPixelValue"));
+    addInfoRow(2, tr("Algorithm:"), &m_algoKeyLabel, &m_algorithmValue, QStringLiteral("lblAlgorithmValue"));
+    addInfoRow(3, tr("Decision P:"), &m_decisionKeyLabel, &m_decisionValue, QStringLiteral("lblDecisionValue"));
+    addInfoRow(4, tr("Movement:"), &m_movementKeyLabel, &m_movementValue, QStringLiteral("lblMovementValue"));
+    m_pixelValue->setLayoutDirection(Qt::LeftToRight);
+    m_decisionValue->setLayoutDirection(Qt::LeftToRight);
     infoGrid->setColumnStretch(1, 1);
 
     m_explanationValue = new QLabel(QStringLiteral("-"), infoCard);
@@ -256,9 +267,9 @@ LineDrawingWorkspace::LineDrawingWorkspace(QWidget* parent)
     tableLayout->setContentsMargins(12, 8, 12, 8);
     tableLayout->setSpacing(5);
 
-    auto* tableHeading = new QLabel(tr("Step Calculation Table"), tableCard);
-    tableHeading->setObjectName(QStringLiteral("panelHeading"));
-    tableLayout->addWidget(tableHeading);
+    m_tableHeading = new QLabel(tr("Step Calculation Table"), tableCard);
+    m_tableHeading->setObjectName(QStringLiteral("panelHeading"));
+    tableLayout->addWidget(m_tableHeading);
 
     m_stepTable = new QTableWidget(tableCard);
     m_stepTable->setObjectName(QStringLiteral("stepTable"));
@@ -558,7 +569,10 @@ void LineDrawingWorkspace::applyStepToUi(int index)
 
     {
         const QSignalBlocker blocker(m_stepTable);
-        m_stepTable->selectRow(index);
+        const QSignalBlocker selBlocker(m_stepTable->selectionModel());
+        const int colCount = m_stepTable->columnCount();
+        const int col = (colCount > 0) ? std::clamp(m_stepTable->currentColumn(), 0, colCount - 1) : 0;
+        m_stepTable->setCurrentCell(index, col, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         if (QTableWidgetItem* item = m_stepTable->item(index, 0)) {
             m_stepTable->scrollToItem(item);
         }
@@ -653,7 +667,7 @@ QString LineDrawingWorkspace::buildStepExplanation(const LineStep& step) const
         const QString prevX = QString::number(prev && prev->calculatedX.has_value() ? *prev->calculatedX : 0.0, 'f', 3);
         const QString prevY = QString::number(prev && prev->calculatedY.has_value() ? *prev->calculatedY : 0.0, 'f', 3);
         return tr("Step %1 (k = %2): x_k = %3 + (%4) = %5, y_k = %6 + (%7) = %8; "
-                  "std::lround rounds unrounded coordinates to pixel (%9, %10).")
+                  "rounds unrounded coordinates to pixel (%9, %10).")
             .arg(displayStep)
             .arg(step.stepIndex)
             .arg(prevX,
@@ -733,4 +747,91 @@ Rect2d LineDrawingWorkspace::computeWorldBounds(const Point2i& start, const Poin
         static_cast<double>(maxX),
         static_cast<double>(maxY)
     };
+}
+
+void LineDrawingWorkspace::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::LanguageChange) {
+        retranslateUi();
+    }
+}
+
+void LineDrawingWorkspace::retranslateUi()
+{
+    m_algoLabel->setText(tr("Algorithm:"));
+    m_exampleLabel->setText(tr("Example:"));
+    m_x0Label->setText(tr("X0:"));
+    m_y0Label->setText(tr("Y0:"));
+    m_x1Label->setText(tr("X1:"));
+    m_y1Label->setText(tr("Y1:"));
+    m_legendIdealLabel->setText(tr("Ideal Line"));
+    m_legendPlottedLabel->setText(tr("Plotted Pixel"));
+    m_legendActiveLabel->setText(tr("Active Step"));
+    m_runButton->setText(tr("Run Algorithm"));
+
+    {
+        const QSignalBlocker blocker(m_algorithmCombo);
+        if (m_algorithmCombo->count() >= 2) {
+            m_algorithmCombo->setItemText(0, tr("DDA"));
+            m_algorithmCombo->setItemText(1, tr("Bresenham"));
+        }
+    }
+    {
+        const QSignalBlocker blocker(m_exampleCombo);
+        if (m_exampleCombo->count() >= 2) {
+            m_exampleCombo->setItemText(0, tr("Lecture Example"));
+            m_exampleCombo->setItemText(1, tr("Custom"));
+        }
+    }
+
+    m_infoHeading->setText(tr("Current Step Details"));
+    m_stepKeyLabel->setText(tr("Step:"));
+    m_pixelKeyLabel->setText(tr("Selected Pixel:"));
+    m_algoKeyLabel->setText(tr("Algorithm:"));
+    m_decisionKeyLabel->setText(tr("Decision P:"));
+    m_movementKeyLabel->setText(tr("Movement:"));
+    m_tableHeading->setText(tr("Step Calculation Table"));
+
+    const int savedRow = m_stepTable->currentRow();
+    const int savedCol = m_stepTable->currentColumn();
+    m_stepTable->setHorizontalHeaderLabels({
+        tr("Step"),
+        tr("Pixel"),
+        tr("Calculated X"),
+        tr("Calculated Y"),
+        tr("Decision P"),
+        tr("Movement")
+    });
+
+    if (m_traceValid) {
+        updateParametersSummary();
+        {
+            const QSignalBlocker tableBlocker(m_stepTable);
+            const QSignalBlocker selBlocker(m_stepTable->selectionModel());
+            const bool isDda = (m_trace.algorithm == LineAlgorithm::DDA);
+            for (int row = 0; row < m_stepTable->rowCount(); ++row) {
+                const LineStep* step = m_trace.stepAt(row);
+                if (!step) {
+                    continue;
+                }
+                QString moveText = QStringLiteral("-");
+                if (!isDda || step->movement == LineMove::Start) {
+                    moveText = movementDisplayName(step->movement);
+                }
+                if (QTableWidgetItem* item = m_stepTable->item(row, 5)) {
+                    item->setText(moveText);
+                }
+            }
+            if (savedRow >= 0 && savedRow < m_stepTable->rowCount()) {
+                m_stepTable->setCurrentCell(savedRow, std::max(0, savedCol),
+                                            QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            }
+        }
+        applyStepToUi(m_playbackBar->currentStep());
+    } else {
+        m_summaryLabel->setText(tr("Parameters modified — click Run Algorithm to generate a fresh trace."));
+        m_algorithmValue->setText(algorithmDisplayName(selectedAlgorithm()));
+        m_explanationValue->setText(tr("No active trace. Press Run Algorithm to execute."));
+    }
 }

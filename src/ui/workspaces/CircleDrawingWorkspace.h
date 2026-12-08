@@ -37,7 +37,11 @@ private slots:
     void onPlaybackStepChanged(int index);
     void onTableSelectionChanged();
 
+protected:
+    void changeEvent(QEvent* event) override;
+
 private:
+    void retranslateUi();
     void applyExamplePreset(int index);
     void updateAngularControlState();
     void updateParametersSummary();
@@ -52,6 +56,22 @@ private:
 
     CircleTrace m_trace;
     bool m_traceValid = false;
+
+    QLabel* m_algoLabel = nullptr;
+    QLabel* m_exampleLabel = nullptr;
+    QLabel* m_xcLabel = nullptr;
+    QLabel* m_ycLabel = nullptr;
+    QLabel* m_rLabel = nullptr;
+    QLabel* m_legendIdealLabel = nullptr;
+    QLabel* m_legendPlottedLabel = nullptr;
+    QLabel* m_legendActiveLabel = nullptr;
+    QLabel* m_infoHeading = nullptr;
+    QLabel* m_stepKeyLabel = nullptr;
+    QLabel* m_localKeyLabel = nullptr;
+    QLabel* m_algoKeyLabel = nullptr;
+    QLabel* m_decisionKeyLabel = nullptr;
+    QLabel* m_pixelsKeyLabel = nullptr;
+    QLabel* m_tableHeading = nullptr;
 
     QComboBox* m_algorithmCombo = nullptr;
     QComboBox* m_exampleCombo = nullptr;

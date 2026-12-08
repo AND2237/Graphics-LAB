@@ -1,3 +1,4 @@
+#include "app/Localization.h"
 #include "app/MainWindow.h"
 #include "core/GeometryTypes.h"
 #include "core/TraceTypes.h"
@@ -19,12 +20,15 @@
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QListWidget>
+#include <QLocale>
 #include <QPushButton>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 #include <algorithm>
@@ -124,6 +128,11 @@ private slots:
 
     // WP-8.5 Learning & Analysis educational reference page
     void learningAnalysisPageIntegration();
+
+    // WP-8.6.2 Bilingual infrastructure, persistence, and state-preserving retranslation
+    void localizationStartupAndPersistence();
+    void localizationRuntimeSwitchingAndRealTranslation();
+    void localizationStatePreservationAndDirections();
 };
 
 void SmokeTest::windowLaunchesWithDashboard()
@@ -2607,6 +2616,360 @@ void SmokeTest::learningAnalysisPageIntegration()
     QVERIFY(navRaster != nullptr);
     QTest::mouseClick(navRaster, Qt::LeftButton);
     QCOMPARE(window.currentPage(), MainWindow::PageId::Rasterization);
+}
+
+void SmokeTest::localizationStartupAndPersistence()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString iniPath = tempDir.filePath(QStringLiteral("test_settings.ini"));
+
+    // 1. No saved preference -> defaults to English LTR
+    {
+        Localization loc(iniPath);
+        QCOMPARE(loc.savedLanguage(), QStringLiteral("en"));
+        QVERIFY(loc.initializeFromSettings());
+        QCOMPARE(loc.currentLanguage(), QStringLiteral("en"));
+        QCOMPARE(QApplication::layoutDirection(), Qt::LeftToRight);
+    }
+
+    // 2. Unknown saved value -> falls back safely to English LTR
+    {
+        QSettings s(iniPath, QSettings::IniFormat);
+        s.setValue(Localization::kSettingsKey, QStringLiteral("zz_ZZ"));
+        s.sync();
+
+        Localization loc(iniPath);
+        QCOMPARE(loc.savedLanguage(), QStringLiteral("en"));
+        QVERIFY(loc.initializeFromSettings());
+        QCOMPARE(loc.currentLanguage(), QStringLiteral("en"));
+        QCOMPARE(QApplication::layoutDirection(), Qt::LeftToRight);
+    }
+
+    // 3. Selecting Persian and English through MainWindow UI persists ui/language
+    {
+        Localization loc(iniPath);
+        QVERIFY(loc.initializeFromSettings());
+        MainWindow window(&loc);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        auto* langCombo = window.findChild<QComboBox*>(QStringLiteral("comboLanguage"));
+        QVERIFY(langCombo != nullptr);
+        QCOMPARE(langCombo->currentData().toString(), QStringLiteral("en"));
+
+        const int faIndex = langCombo->findData(QStringLiteral("fa_IR"));
+        QVERIFY(faIndex >= 0);
+        langCombo->setCurrentIndex(faIndex);
+        QApplication::processEvents();
+
+        QCOMPARE(loc.currentLanguage(), QStringLiteral("fa_IR"));
+        QSettings verifyPersisted(iniPath, QSettings::IniFormat);
+        QCOMPARE(verifyPersisted.value(Localization::kSettingsKey).toString(), QStringLiteral("fa_IR"));
+    }
+
+    // 4. Restoring saved fa_IR before MainWindow construction
+    {
+        Localization loc(iniPath);
+        QCOMPARE(loc.savedLanguage(), QStringLiteral("fa_IR"));
+        QVERIFY(loc.initializeFromSettings());
+        QCOMPARE(loc.currentLanguage(), QStringLiteral("fa_IR"));
+        QCOMPARE(QApplication::layoutDirection(), Qt::RightToLeft);
+
+        MainWindow window(&loc);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        QVERIFY(window.isRightToLeft());
+        auto* langCombo = window.findChild<QComboBox*>(QStringLiteral("comboLanguage"));
+        auto* headerTitle = window.findChild<QLabel*>(QStringLiteral("headerTitle"));
+        QVERIFY(langCombo && headerTitle);
+        QCOMPARE(langCombo->currentData().toString(), QStringLiteral("fa_IR"));
+        QCOMPARE(headerTitle->text(), QStringLiteral("داشبورد"));
+
+        // Switch back to English via UI and verify persistence
+        const int enIndex = langCombo->findData(QStringLiteral("en"));
+        QVERIFY(enIndex >= 0);
+        langCombo->setCurrentIndex(enIndex);
+        QApplication::processEvents();
+
+        QCOMPARE(loc.currentLanguage(), QStringLiteral("en"));
+        QVERIFY(!window.isRightToLeft());
+        QCOMPARE(headerTitle->text(), QStringLiteral("Dashboard"));
+
+        QSettings verifyEnglish(iniPath, QSettings::IniFormat);
+        QCOMPARE(verifyEnglish.value(Localization::kSettingsKey).toString(), QStringLiteral("en"));
+    }
+
+    // 5. Fallback when Persian .qm resource cannot be loaded (and does not overwrite saved en)
+    {
+        Localization badLoc(iniPath);
+        QVERIFY(badLoc.initializeFromSettings());
+        badLoc.setTranslationResourcePath(QStringLiteral(":/i18n/missing_fa_IR.qm"));
+        QVERIFY(!badLoc.setLanguage(QStringLiteral("fa_IR")));
+        QCOMPARE(badLoc.currentLanguage(), QStringLiteral("en"));
+        QCOMPARE(QApplication::layoutDirection(), Qt::LeftToRight);
+
+        QSettings verifyFallback(iniPath, QSettings::IniFormat);
+        QCOMPARE(verifyFallback.value(Localization::kSettingsKey).toString(), QStringLiteral("en"));
+    }
+}
+
+void SmokeTest::localizationRuntimeSwitchingAndRealTranslation()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString iniPath = tempDir.filePath(QStringLiteral("switch_settings.ini"));
+
+    Localization loc(iniPath);
+    QVERIFY(loc.initializeFromSettings());
+
+    MainWindow window(&loc);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* langCombo = window.findChild<QComboBox*>(QStringLiteral("comboLanguage"));
+    auto* langLabel = window.findChild<QLabel*>(QStringLiteral("sidebarLanguageLabel"));
+    auto* headerTitle = window.findChild<QLabel*>(QStringLiteral("headerTitle"));
+    auto* navLearn = window.findChild<QPushButton*>(QStringLiteral("navBtnLearningAnalysis"));
+    auto* navDash = window.findChild<QPushButton*>(QStringLiteral("navBtnDashboard"));
+    auto* learningPage = window.findChild<LearningPage*>(QStringLiteral("learningPage"));
+    QVERIFY(langCombo && langLabel && headerTitle && navLearn && navDash && learningPage);
+
+    QCOMPARE(langLabel->text(), QStringLiteral("Language:"));
+    QCOMPARE(headerTitle->text(), QStringLiteral("Dashboard"));
+    QCOMPARE(navLearn->text(), QStringLiteral("Learning && Analysis"));
+    QCOMPARE(learningPage->tabs()->tabText(0), QStringLiteral("Quick Start"));
+
+    // Switch to Persian via UI selector
+    langCombo->setCurrentIndex(langCombo->findData(QStringLiteral("fa_IR")));
+    QApplication::processEvents();
+
+    QVERIFY(window.isRightToLeft());
+    QCOMPARE(window.currentPage(), MainWindow::PageId::Dashboard);
+    QCOMPARE(langCombo->currentData().toString(), QStringLiteral("fa_IR"));
+    QCOMPARE(langLabel->text(), QStringLiteral("زبان:"));
+    QCOMPARE(langCombo->itemText(1), QStringLiteral("فارسی"));
+    QCOMPARE(headerTitle->text(), QStringLiteral("داشبورد"));
+    QCOMPARE(navDash->text(), QStringLiteral("داشبورد"));
+    QCOMPARE(navLearn->text(), QStringLiteral("آموزش و تحلیل"));
+    QCOMPARE(learningPage->tabs()->tabText(0), QStringLiteral("شروع سریع"));
+    QCOMPARE(learningPage->tabs()->tabText(1), QStringLiteral("مرجع الگوریتم‌ها"));
+    QCOMPARE(learningPage->tabs()->tabText(2), QStringLiteral("درباره"));
+
+    // Switch back to English via UI selector
+    langCombo->setCurrentIndex(langCombo->findData(QStringLiteral("en")));
+    QApplication::processEvents();
+
+    QVERIFY(!window.isRightToLeft());
+    QCOMPARE(langCombo->currentData().toString(), QStringLiteral("en"));
+    QCOMPARE(langLabel->text(), QStringLiteral("Language:"));
+    QCOMPARE(headerTitle->text(), QStringLiteral("Dashboard"));
+    QCOMPARE(navLearn->text(), QStringLiteral("Learning && Analysis"));
+    QCOMPARE(learningPage->tabs()->tabText(0), QStringLiteral("Quick Start"));
+}
+
+void SmokeTest::localizationStatePreservationAndDirections()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString iniPath = tempDir.filePath(QStringLiteral("state_settings.ini"));
+
+    Localization loc(iniPath);
+    QVERIFY(loc.initializeFromSettings());
+
+    MainWindow window(&loc);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* langCombo = window.findChild<QComboBox*>(QStringLiteral("comboLanguage"));
+    auto* rasterTabs = window.findChild<QTabWidget*>(QStringLiteral("rasterizationTabs"));
+    auto* lineWs = window.findChild<LineDrawingWorkspace*>(QStringLiteral("lineDrawingWorkspace"));
+    auto* circleWs = window.findChild<CircleDrawingWorkspace*>(QStringLiteral("circleDrawingWorkspace"));
+    auto* ellipseWs = window.findChild<EllipseDrawingWorkspace*>(QStringLiteral("ellipseDrawingWorkspace"));
+    auto* transformWs = window.findChild<TransformWorkspace*>(QStringLiteral("transformWorkspace"));
+    auto* clippingWs = window.findChild<ClippingWorkspace*>(QStringLiteral("clippingWorkspace"));
+    auto* learningPage = window.findChild<LearningPage*>(QStringLiteral("learningPage"));
+    QVERIFY(langCombo && rasterTabs && lineWs && circleWs && ellipseWs && transformWs && clippingWs && learningPage);
+
+    // 1. Configure LineDrawingWorkspace
+    auto* lineAlgo = lineWs->findChild<QComboBox*>(QStringLiteral("comboAlgorithm"));
+    auto* lineX0 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinX0"));
+    auto* lineY0 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinY0"));
+    auto* lineX1 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinX1"));
+    auto* lineY1 = lineWs->findChild<QSpinBox*>(QStringLiteral("spinY1"));
+    QVERIFY(lineAlgo && lineX0 && lineY0 && lineX1 && lineY1);
+    lineAlgo->setCurrentIndex(1); // Bresenham
+    lineX0->setValue(-3);
+    lineY0->setValue(4);
+    lineX1->setValue(2);
+    lineY1->setValue(-1);
+    lineWs->runAlgorithm();
+    lineWs->playbackBar()->setCurrentStep(3);
+    QVERIFY(lineWs->hasValidTrace());
+    QCOMPARE(lineWs->currentStep(), 3);
+
+    // 2. Configure CircleDrawingWorkspace
+    auto* circleAlgo = circleWs->findChild<QComboBox*>(QStringLiteral("comboCircleAlgorithm"));
+    auto* circleXc = circleWs->findChild<QSpinBox*>(QStringLiteral("spinCircleXc"));
+    auto* circleR = circleWs->findChild<QSpinBox*>(QStringLiteral("spinCircleRadius"));
+    auto* circleDTheta = circleWs->findChild<QDoubleSpinBox*>(QStringLiteral("spinCircleDeltaTheta"));
+    QVERIFY(circleAlgo && circleXc && circleR && circleDTheta);
+    circleAlgo->setCurrentIndex(1); // Polar
+    circleXc->setValue(2);
+    circleR->setValue(6);
+    circleDTheta->setValue(15.0);
+    circleWs->runAlgorithm();
+    circleWs->playbackBar()->setCurrentStep(4);
+    QVERIFY(circleWs->hasValidTrace());
+    QCOMPARE(circleWs->currentStep(), 4);
+
+    // 3. Configure EllipseDrawingWorkspace
+    auto* ellAlgo = ellipseWs->findChild<QComboBox*>(QStringLiteral("comboEllipseAlgorithm"));
+    auto* ellRx = ellipseWs->findChild<QSpinBox*>(QStringLiteral("spinEllipseRx"));
+    auto* ellRy = ellipseWs->findChild<QSpinBox*>(QStringLiteral("spinEllipseRy"));
+    QVERIFY(ellAlgo && ellRx && ellRy);
+    ellAlgo->setCurrentIndex(3); // Midpoint
+    ellRx->setValue(6);
+    ellRy->setValue(4);
+    ellipseWs->runAlgorithm();
+    ellipseWs->playbackBar()->setCurrentStep(2);
+    QVERIFY(ellipseWs->hasValidTrace());
+    QCOMPARE(ellipseWs->currentStep(), 2);
+
+    // 4. Configure TransformWorkspace with multi-op queue & active playback
+    auto* transExample = transformWs->findChild<QComboBox*>(QStringLiteral("comboTransformExample"));
+    QVERIFY(transExample != nullptr);
+    transExample->setCurrentIndex(7); // Composite Transformation (3 ops -> 4 steps)
+    transformWs->runSequence();
+    transformWs->operationListWidget()->setCurrentRow(1);
+    transformWs->playbackBar()->setCurrentStep(1);
+    QVERIFY(transformWs->hasValidTrace());
+    QCOMPARE(transformWs->operationListWidget()->count(), 3);
+    QCOMPARE(transformWs->operationListWidget()->currentRow(), 1);
+    QCOMPARE(transformWs->currentStep(), 1);
+
+    // 5. Configure ClippingWorkspace
+    clippingWs->setMode(static_cast<int>(ClippingWorkspace::Mode::Polygon));
+    clippingWs->runClipping();
+    clippingWs->playbackBar()->setCurrentStep(2);
+    QVERIFY(clippingWs->hasValidTrace());
+    QCOMPARE(clippingWs->currentStep(), 2);
+    QCOMPARE(clippingWs->stepTable()->currentRow(), 2);
+
+    // 6. Set active tabs and navigation page
+    learningPage->tabs()->setCurrentIndex(1);
+    rasterTabs->setCurrentIndex(2);
+    window.navigateTo(MainWindow::PageId::Transformations);
+
+    // Start active playback on TransformWorkspace to verify timer survives switch
+    transformWs->playbackBar()->play();
+    QVERIFY(transformWs->playbackBar()->isPlaying());
+    auto* transformPlayBtn = transformWs->playbackBar()->findChild<QPushButton*>(QStringLiteral("btnPlayPause"));
+    QVERIFY(transformPlayBtn != nullptr);
+    QCOMPARE(transformPlayBtn->text(), QStringLiteral("Pause"));
+
+    // Switch English -> Persian
+    langCombo->setCurrentIndex(langCombo->findData(QStringLiteral("fa_IR")));
+    QApplication::processEvents();
+
+    // Verify active playback survived & translated to Persian
+    QVERIFY(transformWs->playbackBar()->isPlaying());
+    QCOMPARE(transformPlayBtn->text(), QStringLiteral("توقف"));
+    QVERIFY(transformWs->currentStep() >= 1);
+    transformWs->playbackBar()->pause();
+    const int pausedTransformStep = transformWs->currentStep();
+
+    // Verify navigation and tabs preserved
+    QCOMPARE(window.currentPage(), MainWindow::PageId::Transformations);
+    QCOMPARE(rasterTabs->currentIndex(), 2);
+    QCOMPARE(learningPage->tabs()->currentIndex(), 1);
+
+    // Verify RTL/LTR mathematical invariants under Persian
+    QCOMPARE(lineWs->canvas()->layoutDirection(), Qt::LeftToRight);
+    QVERIFY(lineWs->canvas()->worldToScreen(Point2d{1.0, 0.0}).x() >
+            lineWs->canvas()->worldToScreen(Point2d{0.0, 0.0}).x());
+    QVERIFY(lineWs->canvas()->worldToScreen(Point2d{0.0, 1.0}).y() <
+            lineWs->canvas()->worldToScreen(Point2d{0.0, 0.0}).y());
+
+    const auto transformMatrices = transformWs->findChildren<QFrame*>(QStringLiteral("matrixPanel"));
+    QCOMPARE(transformMatrices.size(), 2);
+    for (QFrame* panel : transformMatrices) {
+        const auto cells = panel->findChildren<QLabel*>(QStringLiteral("matrixCellLabel"));
+        QCOMPARE(cells.size(), 9);
+        const int xCol0 = cells[0]->mapToGlobal(QPoint(0, 0)).x();
+        const int xCol2 = cells[2]->mapToGlobal(QPoint(0, 0)).x();
+        QVERIFY(xCol2 > xCol0);
+    }
+
+    QCOMPARE(circleDTheta->locale().decimalPoint(), QChar('.'));
+    QVERIFY(learningPage->tabs()->cornerWidget(Qt::TopLeftCorner) != nullptr);
+    QVERIFY(learningPage->tabs()->cornerWidget(Qt::TopRightCorner) == nullptr);
+
+    // Verify all workspace states survived English -> Persian
+    QCOMPARE(lineWs->selectedAlgorithm(), LineAlgorithm::Bresenham);
+    QCOMPARE(lineX0->value(), -3);
+    QCOMPARE(lineY0->value(), 4);
+    QCOMPARE(lineX1->value(), 2);
+    QCOMPARE(lineY1->value(), -1);
+    QVERIFY(lineWs->hasValidTrace());
+    QCOMPARE(lineWs->currentStep(), 3);
+    QCOMPARE(lineWs->stepTable()->currentRow(), 3);
+
+    QCOMPARE(circleWs->selectedAlgorithm(), CircleAlgorithm::Polar);
+    QCOMPARE(circleXc->value(), 2);
+    QCOMPARE(circleR->value(), 6);
+    QCOMPARE(circleDTheta->value(), 15.0);
+    QVERIFY(circleWs->hasValidTrace());
+    QCOMPARE(circleWs->currentStep(), 4);
+
+    QCOMPARE(ellipseWs->selectedAlgorithm(), EllipseAlgorithm::Midpoint);
+    QCOMPARE(ellRx->value(), 6);
+    QCOMPARE(ellRy->value(), 4);
+    QVERIFY(ellipseWs->hasValidTrace());
+    QCOMPARE(ellipseWs->currentStep(), 2);
+
+    QCOMPARE(transformWs->operationListWidget()->count(), 3);
+    QCOMPARE(transformWs->operationListWidget()->currentRow(), 1);
+    QVERIFY(transformWs->hasValidTrace());
+    QCOMPARE(transformWs->currentStep(), pausedTransformStep);
+
+    QCOMPARE(clippingWs->currentMode(), ClippingWorkspace::Mode::Polygon);
+    QVERIFY(clippingWs->hasValidTrace());
+    QCOMPARE(clippingWs->currentStep(), 2);
+    QCOMPARE(clippingWs->stepTable()->currentRow(), 2);
+
+    // Switch back Persian -> English
+    langCombo->setCurrentIndex(langCombo->findData(QStringLiteral("en")));
+    QApplication::processEvents();
+
+    QVERIFY(!window.isRightToLeft());
+    QVERIFY(learningPage->tabs()->cornerWidget(Qt::TopRightCorner) != nullptr);
+    QCOMPARE(window.currentPage(), MainWindow::PageId::Transformations);
+    QCOMPARE(lineWs->currentStep(), 3);
+    QCOMPARE(circleWs->currentStep(), 4);
+    QCOMPARE(ellipseWs->currentStep(), 2);
+    QCOMPARE(transformWs->operationListWidget()->currentRow(), 1);
+    QCOMPARE(transformWs->currentStep(), pausedTransformStep);
+    QCOMPARE(clippingWs->currentStep(), 2);
+
+    // Verify ClippingWorkspace Window-to-Viewport matrix panel stays LTR when visible in Persian
+    window.navigateTo(MainWindow::PageId::Clipping);
+    clippingWs->setMode(static_cast<int>(ClippingWorkspace::Mode::WindowToViewport));
+    langCombo->setCurrentIndex(langCombo->findData(QStringLiteral("fa_IR")));
+    QApplication::processEvents();
+
+    auto* clipMatrixPanel = clippingWs->findChild<QFrame*>(QStringLiteral("matrixPanel"));
+    QVERIFY(clipMatrixPanel != nullptr);
+    QVERIFY(clipMatrixPanel->isVisible());
+    const auto clipCells = clipMatrixPanel->findChildren<QLabel*>(QStringLiteral("matrixCellLabel"));
+    QCOMPARE(clipCells.size(), 9);
+    QVERIFY(clipCells[2]->mapToGlobal(QPoint(0, 0)).x() >
+            clipCells[0]->mapToGlobal(QPoint(0, 0)).x());
+
+    // Restore English for any subsequent tests
+    langCombo->setCurrentIndex(langCombo->findData(QStringLiteral("en")));
+    QApplication::processEvents();
 }
 
 QTEST_MAIN(SmokeTest)

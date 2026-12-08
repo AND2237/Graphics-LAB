@@ -36,34 +36,30 @@ DashboardPage::DashboardPage(QWidget* parent)
     heroLayout->setContentsMargins(24, 22, 24, 22);
     heroLayout->setSpacing(8);
 
-    auto* badgeLabel = new QLabel(tr("COMPUTER GRAPHICS WORKSPACE"), heroCard);
-    badgeLabel->setObjectName(QStringLiteral("heroBadge"));
+    m_badgeLabel = new QLabel(heroCard);
+    m_badgeLabel->setObjectName(QStringLiteral("heroBadge"));
 
-    auto* titleLabel = new QLabel(tr("GRAPHICS LAB"), heroCard);
-    titleLabel->setObjectName(QStringLiteral("heroTitle"));
+    m_titleLabel = new QLabel(heroCard);
+    m_titleLabel->setObjectName(QStringLiteral("heroTitle"));
 
-    auto* subtitleLabel = new QLabel(tr("Interactive Computer Graphics Laboratory"), heroCard);
-    subtitleLabel->setObjectName(QStringLiteral("heroSubtitle"));
+    m_subtitleLabel = new QLabel(heroCard);
+    m_subtitleLabel->setObjectName(QStringLiteral("heroSubtitle"));
 
-    auto* introLabel = new QLabel(
-        tr("An educational desktop environment for exploring fundamental computer graphics "
-           "algorithms with editable inputs, synchronized mathematical traces, and "
-           "step-by-step visual inspection."),
-        heroCard);
-    introLabel->setObjectName(QStringLiteral("heroDescription"));
-    introLabel->setWordWrap(true);
+    m_introLabel = new QLabel(heroCard);
+    m_introLabel->setObjectName(QStringLiteral("heroDescription"));
+    m_introLabel->setWordWrap(true);
 
-    heroLayout->addWidget(badgeLabel);
-    heroLayout->addWidget(titleLabel);
-    heroLayout->addWidget(subtitleLabel);
+    heroLayout->addWidget(m_badgeLabel);
+    heroLayout->addWidget(m_titleLabel);
+    heroLayout->addWidget(m_subtitleLabel);
     heroLayout->addSpacing(4);
-    heroLayout->addWidget(introLabel);
+    heroLayout->addWidget(m_introLabel);
     mainLayout->addWidget(heroCard);
 
     // Laboratories section heading
-    auto* labsHeading = new QLabel(tr("Core Laboratories"), container);
-    labsHeading->setObjectName(QStringLiteral("sectionHeading"));
-    mainLayout->addWidget(labsHeading);
+    m_labsHeading = new QLabel(container);
+    m_labsHeading->setObjectName(QStringLiteral("sectionHeading"));
+    mainLayout->addWidget(m_labsHeading);
 
     // Three laboratory cards
     auto* cardsGrid = new QGridLayout();
@@ -71,39 +67,13 @@ DashboardPage::DashboardPage(QWidget* parent)
     cardsGrid->setHorizontalSpacing(12);
     cardsGrid->setVerticalSpacing(12);
 
-    QPushButton* rasterButton = nullptr;
-    QWidget* rasterCard = createLabCard(
-        tr("MODULE 01"),
-        tr("Rasterization"),
-        tr("Scan-conversion algorithms for lines, circles, and ellipses, connecting "
-           "incremental decision parameters to discrete pixel coordinates."),
-        tr("Open Rasterization Lab"),
-        QStringLiteral("cardBtnRasterization"),
-        &rasterButton);
+    QWidget* rasterCard = createLabCard(QStringLiteral("cardBtnRasterization"), &m_rasterCard);
+    QWidget* transformCard = createLabCard(QStringLiteral("cardBtnTransformations"), &m_transformCard);
+    QWidget* clippingCard = createLabCard(QStringLiteral("cardBtnClipping"), &m_clippingCard);
 
-    QPushButton* transformButton = nullptr;
-    QWidget* transformCard = createLabCard(
-        tr("MODULE 02"),
-        tr("Transformations"),
-        tr("2D homogeneous 3x3 matrix operations, composite transformation ordering, "
-           "and rotation about arbitrary pivot points."),
-        tr("Open Transformations Lab"),
-        QStringLiteral("cardBtnTransformations"),
-        &transformButton);
-
-    QPushButton* clippingButton = nullptr;
-    QWidget* clippingCard = createLabCard(
-        tr("MODULE 03"),
-        tr("Clipping"),
-        tr("Point, line, and polygon clipping algorithms alongside analytical "
-           "window-to-viewport coordinate mapping."),
-        tr("Open Clipping Lab"),
-        QStringLiteral("cardBtnClipping"),
-        &clippingButton);
-
-    connect(rasterButton, &QPushButton::clicked, this, &DashboardPage::rasterizationRequested);
-    connect(transformButton, &QPushButton::clicked, this, &DashboardPage::transformationsRequested);
-    connect(clippingButton, &QPushButton::clicked, this, &DashboardPage::clippingRequested);
+    connect(m_rasterCard.button, &QPushButton::clicked, this, &DashboardPage::rasterizationRequested);
+    connect(m_transformCard.button, &QPushButton::clicked, this, &DashboardPage::transformationsRequested);
+    connect(m_clippingCard.button, &QPushButton::clicked, this, &DashboardPage::clippingRequested);
 
     rasterCard->setProperty("targetAction", 0);
     transformCard->setProperty("targetAction", 1);
@@ -130,33 +100,26 @@ DashboardPage::DashboardPage(QWidget* parent)
     purposeLayout->setContentsMargins(22, 18, 22, 18);
     purposeLayout->setSpacing(8);
 
-    auto* purposeTitle = new QLabel(tr("Educational Purpose"), purposeCard);
-    purposeTitle->setObjectName(QStringLiteral("cardTitle"));
+    m_purposeTitle = new QLabel(purposeCard);
+    m_purposeTitle->setObjectName(QStringLiteral("cardTitle"));
 
-    auto* purposeBody = new QLabel(
-        tr("GRAPHICS LAB focuses on explainable execution rather than black-box drawing. "
-           "Each laboratory links mathematical formulas, decision variables, coordinate "
-           "updates, and rendered output in one unified workspace."),
-        purposeCard);
-    purposeBody->setObjectName(QStringLiteral("cardDescription"));
-    purposeBody->setWordWrap(true);
+    m_purposeBody = new QLabel(purposeCard);
+    m_purposeBody->setObjectName(QStringLiteral("cardDescription"));
+    m_purposeBody->setWordWrap(true);
 
-    purposeLayout->addWidget(purposeTitle);
-    purposeLayout->addWidget(purposeBody);
+    purposeLayout->addWidget(m_purposeTitle);
+    purposeLayout->addWidget(m_purposeBody);
     mainLayout->addWidget(purposeCard);
 
     mainLayout->addStretch(1);
 
     scrollArea->setWidget(container);
     rootLayout->addWidget(scrollArea);
+
+    retranslateUi();
 }
 
-QWidget* DashboardPage::createLabCard(const QString& tag,
-                                      const QString& title,
-                                      const QString& description,
-                                      const QString& actionText,
-                                      const QString& buttonObjectName,
-                                      QPushButton** outButton)
+QWidget* DashboardPage::createLabCard(const QString& buttonObjectName, LabCardRefs* outRefs)
 {
     auto* card = new QFrame(this);
     card->setObjectName(QStringLiteral("labCard"));
@@ -166,17 +129,17 @@ QWidget* DashboardPage::createLabCard(const QString& tag,
     layout->setContentsMargins(14, 16, 14, 16);
     layout->setSpacing(10);
 
-    auto* tagLabel = new QLabel(tag, card);
+    auto* tagLabel = new QLabel(card);
     tagLabel->setObjectName(QStringLiteral("cardTag"));
 
-    auto* titleLabel = new QLabel(title, card);
+    auto* titleLabel = new QLabel(card);
     titleLabel->setObjectName(QStringLiteral("cardTitle"));
 
-    auto* descLabel = new QLabel(description, card);
+    auto* descLabel = new QLabel(card);
     descLabel->setObjectName(QStringLiteral("cardDescription"));
     descLabel->setWordWrap(true);
 
-    auto* actionButton = new QPushButton(actionText, card);
+    auto* actionButton = new QPushButton(card);
     actionButton->setObjectName(buttonObjectName);
     actionButton->setProperty("cardAction", true);
     actionButton->setCursor(Qt::PointingHandCursor);
@@ -188,11 +151,61 @@ QWidget* DashboardPage::createLabCard(const QString& tag,
     layout->addSpacing(4);
     layout->addWidget(actionButton);
 
-    if (outButton) {
-        *outButton = actionButton;
+    if (outRefs) {
+        outRefs->tag = tagLabel;
+        outRefs->title = titleLabel;
+        outRefs->description = descLabel;
+        outRefs->button = actionButton;
     }
 
     return card;
+}
+
+void DashboardPage::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::LanguageChange) {
+        retranslateUi();
+    }
+}
+
+void DashboardPage::retranslateUi()
+{
+    m_badgeLabel->setText(tr("COMPUTER GRAPHICS WORKSPACE"));
+    m_titleLabel->setText(tr("GRAPHICS LAB"));
+    m_subtitleLabel->setText(tr("Interactive Computer Graphics Laboratory"));
+    m_introLabel->setText(tr(
+        "An educational desktop environment for exploring fundamental computer graphics "
+        "algorithms with editable inputs, synchronized mathematical traces, and "
+        "step-by-step visual inspection."));
+    m_labsHeading->setText(tr("Core Laboratories"));
+
+    m_rasterCard.tag->setText(tr("MODULE 01"));
+    m_rasterCard.title->setText(tr("Rasterization"));
+    m_rasterCard.description->setText(tr(
+        "Scan-conversion algorithms for lines, circles, and ellipses, connecting "
+        "incremental decision parameters to discrete pixel coordinates."));
+    m_rasterCard.button->setText(tr("Open Rasterization Lab"));
+
+    m_transformCard.tag->setText(tr("MODULE 02"));
+    m_transformCard.title->setText(tr("Transformations"));
+    m_transformCard.description->setText(tr(
+        "2D homogeneous 3x3 matrix operations, composite transformation ordering, "
+        "and rotation about arbitrary pivot points."));
+    m_transformCard.button->setText(tr("Open Transformations Lab"));
+
+    m_clippingCard.tag->setText(tr("MODULE 03"));
+    m_clippingCard.title->setText(tr("Clipping"));
+    m_clippingCard.description->setText(tr(
+        "Point, line, and polygon clipping algorithms alongside analytical "
+        "window-to-viewport coordinate mapping."));
+    m_clippingCard.button->setText(tr("Open Clipping Lab"));
+
+    m_purposeTitle->setText(tr("Educational Purpose"));
+    m_purposeBody->setText(tr(
+        "GRAPHICS LAB focuses on explainable execution rather than black-box drawing. "
+        "Each laboratory links mathematical formulas, decision variables, coordinate "
+        "updates, and rendered output in one unified workspace."));
 }
 
 bool DashboardPage::eventFilter(QObject* watched, QEvent* event)

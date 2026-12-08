@@ -78,6 +78,7 @@ public:
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void changeEvent(QEvent* event) override;
     QSize sizeHint() const override;
 
 private:

@@ -1,9 +1,11 @@
 #include "ui/PlaybackBar.h"
 
 #include <QComboBox>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTimer>
 
 #include <algorithm>
@@ -47,8 +49,8 @@ PlaybackBar::PlaybackBar(QWidget* parent)
     metaRow->setContentsMargins(0, 0, 0, 0);
     metaRow->setSpacing(8);
 
-    auto* speedLabel = new QLabel(tr("Speed:"), this);
-    speedLabel->setObjectName(QStringLiteral("playbackSpeedLabel"));
+    m_speedLabel = new QLabel(tr("Speed:"), this);
+    m_speedLabel->setObjectName(QStringLiteral("playbackSpeedLabel"));
 
     m_speedCombo = new QComboBox(this);
     m_speedCombo->setObjectName(QStringLiteral("comboSpeed"));
@@ -60,7 +62,7 @@ PlaybackBar::PlaybackBar(QWidget* parent)
     m_stepLabel = new QLabel(this);
     m_stepLabel->setObjectName(QStringLiteral("lblStepCounter"));
 
-    metaRow->addWidget(speedLabel);
+    metaRow->addWidget(m_speedLabel);
     metaRow->addWidget(m_speedCombo);
     metaRow->addStretch(1);
     metaRow->addWidget(m_stepLabel);
@@ -260,4 +262,29 @@ void PlaybackBar::updateControls()
     } else {
         m_stepLabel->setText(tr("No steps"));
     }
+}
+
+void PlaybackBar::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::LanguageChange) {
+        retranslateUi();
+    }
+}
+
+void PlaybackBar::retranslateUi()
+{
+    m_restartButton->setText(tr("Restart"));
+    m_previousButton->setText(tr("Previous"));
+    m_nextButton->setText(tr("Next"));
+    if (m_speedLabel) {
+        m_speedLabel->setText(tr("Speed:"));
+    }
+    if (m_speedCombo && m_speedCombo->count() >= 3) {
+        const QSignalBlocker blocker(m_speedCombo);
+        m_speedCombo->setItemText(0, tr("1x"));
+        m_speedCombo->setItemText(1, tr("2x"));
+        m_speedCombo->setItemText(2, tr("4x"));
+    }
+    updateControls();
 }

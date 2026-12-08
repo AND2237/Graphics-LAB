@@ -1,5 +1,6 @@
 #include "app/MainWindow.h"
 
+#include "app/Localization.h"
 #include "ui/workspaces/CircleDrawingWorkspace.h"
 #include "ui/workspaces/ClippingWorkspace.h"
 #include "ui/workspaces/DashboardPage.h"
@@ -9,11 +10,13 @@
 #include "ui/workspaces/TransformWorkspace.h"
 
 #include <QButtonGroup>
+#include <QComboBox>
 #include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -22,18 +25,37 @@
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
 {
+    init(nullptr);
+}
+
+MainWindow::MainWindow(Localization* localization, QWidget* parent)
+    : QMainWindow(parent)
+{
+    init(localization);
+}
+
+void MainWindow::init(Localization* localization)
+{
+    m_localization = localization ? localization : new Localization(false, this);
+
     setWindowTitle(tr("GRAPHICS LAB — Interactive Computer Graphics Laboratory"));
     resize(1160, 740);
     setMinimumSize(900, 580);
 
     setupUi();
     applyStyleSheet();
+    syncLanguageSelector();
     navigateTo(PageId::Dashboard);
 }
 
 MainWindow::PageId MainWindow::currentPage() const
 {
     return m_currentPage;
+}
+
+Localization* MainWindow::localization() const
+{
+    return m_localization;
 }
 
 void MainWindow::navigateTo(PageId page)
@@ -58,8 +80,126 @@ void MainWindow::navigateTo(PageId page)
 void MainWindow::changeEvent(QEvent* event)
 {
     QMainWindow::changeEvent(event);
-    if (event && event->type() == QEvent::LayoutDirectionChange) {
+    if (!event) {
+        return;
+    }
+    if (event->type() == QEvent::LanguageChange) {
+        retranslateUi();
+    } else if (event->type() == QEvent::LayoutDirectionChange) {
         applyStyleSheet();
+    }
+}
+
+void MainWindow::onLanguageSelectionChanged(int index)
+{
+    if (!m_localization || !m_languageCombo || index < 0) {
+        return;
+    }
+    const QString code = m_languageCombo->itemData(index).toString();
+    m_localization->setLanguage(code);
+    syncLanguageSelector();
+}
+
+void MainWindow::syncLanguageSelector()
+{
+    if (!m_languageCombo || !m_localization) {
+        return;
+    }
+    const int idx = m_languageCombo->findData(m_localization->currentLanguage());
+    if (idx >= 0 && m_languageCombo->currentIndex() != idx) {
+        const QSignalBlocker blocker(m_languageCombo);
+        m_languageCombo->setCurrentIndex(idx);
+    }
+}
+
+void MainWindow::rebuildPageMeta()
+{
+    m_pageMeta.insert(
+        static_cast<int>(PageId::Dashboard),
+        {tr("Dashboard"),
+         tr("Dashboard"),
+         tr("Overview of available computer graphics laboratories")});
+
+    m_pageMeta.insert(
+        static_cast<int>(PageId::Rasterization),
+        {tr("Rasterization Lab"),
+         tr("Rasterization Lab"),
+         tr("Line, circle, and ellipse scan-conversion workspaces")});
+
+    m_pageMeta.insert(
+        static_cast<int>(PageId::Transformations),
+        {tr("Transformations Lab"),
+         tr("Transformations Lab"),
+         tr("2D homogeneous matrix transformations workspace")});
+
+    m_pageMeta.insert(
+        static_cast<int>(PageId::Clipping),
+        {tr("Clipping Lab"),
+         tr("Clipping Lab"),
+         tr("Line/polygon clipping and viewing pipeline workspace")});
+
+    m_pageMeta.insert(
+        static_cast<int>(PageId::LearningAnalysis),
+        {tr("Learning & Analysis"),
+         tr("Learning & Analysis"),
+         tr("Quick start guide, algorithm reference, and application notes")});
+}
+
+void MainWindow::retranslateUi()
+{
+    setWindowTitle(tr("GRAPHICS LAB — Interactive Computer Graphics Laboratory"));
+
+    if (m_brandTitleLabel) {
+        m_brandTitleLabel->setText(tr("GRAPHICS LAB"));
+    }
+    if (m_brandSubtitleLabel) {
+        m_brandSubtitleLabel->setText(tr("Interactive Computer Graphics Laboratory"));
+    }
+    if (m_navHeadingLabel) {
+        m_navHeadingLabel->setText(tr("NAVIGATION"));
+    }
+    if (m_languageLabel) {
+        m_languageLabel->setText(tr("Language:"));
+    }
+    if (m_languageCombo) {
+        const QSignalBlocker blocker(m_languageCombo);
+        if (m_languageCombo->count() >= 2) {
+            m_languageCombo->setItemText(0, tr("English"));
+            m_languageCombo->setItemText(1, tr("Persian (فارسی)"));
+        }
+    }
+    syncLanguageSelector();
+
+    if (m_versionLabel) {
+        m_versionLabel->setText(tr("Foundation Build • v0.1"));
+    }
+    if (m_headerBadgeLabel) {
+        m_headerBadgeLabel->setText(tr("GRAPHICS LAB"));
+    }
+
+    rebuildPageMeta();
+
+    for (auto it = m_navButtons.begin(); it != m_navButtons.end(); ++it) {
+        const PageMeta meta = m_pageMeta.value(it.key());
+        QString buttonText = meta.navTitle;
+        buttonText.replace(QLatin1Char('&'), QStringLiteral("&&"));
+        if (it.value()) {
+            it.value()->setText(buttonText);
+        }
+    }
+
+    if (m_rasterTabs && m_rasterTabs->count() >= 3) {
+        m_rasterTabs->setTabText(0, tr("Line Drawing"));
+        m_rasterTabs->setTabText(1, tr("Circle Drawing"));
+        m_rasterTabs->setTabText(2, tr("Ellipse Drawing"));
+    }
+
+    const PageMeta currentMeta = m_pageMeta.value(static_cast<int>(m_currentPage));
+    if (m_headerTitleLabel) {
+        m_headerTitleLabel->setText(currentMeta.headerTitle);
+    }
+    if (m_headerSubtitleLabel) {
+        m_headerSubtitleLabel->setText(currentMeta.headerSubtitle);
     }
 }
 
@@ -93,6 +233,8 @@ void MainWindow::setupUi()
     m_navGroup = new QButtonGroup(this);
     m_navGroup->setExclusive(true);
 
+    rebuildPageMeta();
+
     m_dashboardPage = new DashboardPage(m_stackedWidget);
     connect(m_dashboardPage, &DashboardPage::rasterizationRequested, this, [this]() {
         navigateTo(PageId::Rasterization);
@@ -107,9 +249,7 @@ void MainWindow::setupUi()
     registerPage(
         PageId::Dashboard,
         m_dashboardPage,
-        {tr("Dashboard"),
-         tr("Dashboard"),
-         tr("Overview of available computer graphics laboratories")},
+        m_pageMeta.value(static_cast<int>(PageId::Dashboard)),
         QStringLiteral("navBtnDashboard"));
 
     auto* rasterContainer = new QWidget(m_stackedWidget);
@@ -118,37 +258,31 @@ void MainWindow::setupUi()
     rasterLayout->setContentsMargins(0, 8, 0, 0);
     rasterLayout->setSpacing(0);
 
-    auto* rasterTabs = new QTabWidget(rasterContainer);
-    rasterTabs->setObjectName(QStringLiteral("rasterizationTabs"));
-    rasterTabs->addTab(new LineDrawingWorkspace(rasterTabs), tr("Line Drawing"));
-    rasterTabs->addTab(new CircleDrawingWorkspace(rasterTabs), tr("Circle Drawing"));
-    rasterTabs->addTab(new EllipseDrawingWorkspace(rasterTabs), tr("Ellipse Drawing"));
-    rasterLayout->addWidget(rasterTabs);
+    m_rasterTabs = new QTabWidget(rasterContainer);
+    m_rasterTabs->setObjectName(QStringLiteral("rasterizationTabs"));
+    m_rasterTabs->addTab(new LineDrawingWorkspace(m_rasterTabs), tr("Line Drawing"));
+    m_rasterTabs->addTab(new CircleDrawingWorkspace(m_rasterTabs), tr("Circle Drawing"));
+    m_rasterTabs->addTab(new EllipseDrawingWorkspace(m_rasterTabs), tr("Ellipse Drawing"));
+    rasterLayout->addWidget(m_rasterTabs);
 
     registerPage(
         PageId::Rasterization,
         rasterContainer,
-        {tr("Rasterization Lab"),
-         tr("Rasterization Lab"),
-         tr("Line, circle, and ellipse scan-conversion workspaces")},
+        m_pageMeta.value(static_cast<int>(PageId::Rasterization)),
         QStringLiteral("navBtnRasterization"));
 
     auto* transformPage = new TransformWorkspace(m_stackedWidget);
     registerPage(
         PageId::Transformations,
         transformPage,
-        {tr("Transformations Lab"),
-         tr("Transformations Lab"),
-         tr("2D homogeneous matrix transformations workspace")},
+        m_pageMeta.value(static_cast<int>(PageId::Transformations)),
         QStringLiteral("navBtnTransformations"));
 
     auto* clippingPage = new ClippingWorkspace(m_stackedWidget);
     registerPage(
         PageId::Clipping,
         clippingPage,
-        {tr("Clipping Lab"),
-         tr("Clipping Lab"),
-         tr("Line/polygon clipping and viewing pipeline workspace")},
+        m_pageMeta.value(static_cast<int>(PageId::Clipping)),
         QStringLiteral("navBtnClipping"));
 
     auto* learningPage = new LearningPage(m_stackedWidget);
@@ -158,23 +292,41 @@ void MainWindow::setupUi()
     registerPage(
         PageId::LearningAnalysis,
         learningPage,
-        {tr("Learning & Analysis"),
-         tr("Learning & Analysis"),
-         tr("Quick start guide, algorithm reference, and application notes")},
+        m_pageMeta.value(static_cast<int>(PageId::LearningAnalysis)),
         QStringLiteral("navBtnLearningAnalysis"));
 
     auto* sidebarLayout = qobject_cast<QVBoxLayout*>(sidebar->layout());
     if (sidebarLayout) {
         sidebarLayout->addStretch(1);
 
+        auto* langRow = new QHBoxLayout();
+        langRow->setContentsMargins(2, 4, 2, 4);
+        langRow->setSpacing(6);
+
+        m_languageLabel = new QLabel(tr("Language:"), sidebar);
+        m_languageLabel->setObjectName(QStringLiteral("sidebarLanguageLabel"));
+
+        m_languageCombo = new QComboBox(sidebar);
+        m_languageCombo->setObjectName(QStringLiteral("comboLanguage"));
+        m_languageCombo->addItem(tr("English"), Localization::kLanguageEnglish);
+        m_languageCombo->addItem(tr("Persian (فارسی)"), Localization::kLanguagePersian);
+        m_languageCombo->setCursor(Qt::PointingHandCursor);
+
+        connect(m_languageCombo, qOverload<int>(&QComboBox::currentIndexChanged),
+                this, &MainWindow::onLanguageSelectionChanged);
+
+        langRow->addWidget(m_languageLabel);
+        langRow->addWidget(m_languageCombo, 1);
+        sidebarLayout->addLayout(langRow);
+
         auto* footerSep = new QFrame(sidebar);
         footerSep->setObjectName(QStringLiteral("sidebarSeparator"));
         footerSep->setFrameShape(QFrame::HLine);
         sidebarLayout->addWidget(footerSep);
 
-        auto* versionLabel = new QLabel(tr("Foundation Build • v0.1"), sidebar);
-        versionLabel->setObjectName(QStringLiteral("sidebarFooterLabel"));
-        sidebarLayout->addWidget(versionLabel);
+        m_versionLabel = new QLabel(tr("Foundation Build • v0.1"), sidebar);
+        m_versionLabel->setObjectName(QStringLiteral("sidebarFooterLabel"));
+        sidebarLayout->addWidget(m_versionLabel);
     }
 }
 
@@ -188,15 +340,15 @@ QWidget* MainWindow::createSidebar()
     layout->setContentsMargins(14, 18, 14, 16);
     layout->setSpacing(6);
 
-    auto* brandTitle = new QLabel(tr("GRAPHICS LAB"), sidebar);
-    brandTitle->setObjectName(QStringLiteral("brandTitle"));
+    m_brandTitleLabel = new QLabel(tr("GRAPHICS LAB"), sidebar);
+    m_brandTitleLabel->setObjectName(QStringLiteral("brandTitle"));
 
-    auto* brandSubtitle = new QLabel(tr("Interactive Computer Graphics Laboratory"), sidebar);
-    brandSubtitle->setObjectName(QStringLiteral("brandSubtitle"));
-    brandSubtitle->setWordWrap(true);
+    m_brandSubtitleLabel = new QLabel(tr("Interactive Computer Graphics Laboratory"), sidebar);
+    m_brandSubtitleLabel->setObjectName(QStringLiteral("brandSubtitle"));
+    m_brandSubtitleLabel->setWordWrap(true);
 
-    layout->addWidget(brandTitle);
-    layout->addWidget(brandSubtitle);
+    layout->addWidget(m_brandTitleLabel);
+    layout->addWidget(m_brandSubtitleLabel);
     layout->addSpacing(10);
 
     auto* topSep = new QFrame(sidebar);
@@ -205,9 +357,9 @@ QWidget* MainWindow::createSidebar()
     layout->addWidget(topSep);
     layout->addSpacing(8);
 
-    auto* navHeading = new QLabel(tr("NAVIGATION"), sidebar);
-    navHeading->setObjectName(QStringLiteral("sidebarSectionLabel"));
-    layout->addWidget(navHeading);
+    m_navHeadingLabel = new QLabel(tr("NAVIGATION"), sidebar);
+    m_navHeadingLabel->setObjectName(QStringLiteral("sidebarSectionLabel"));
+    layout->addWidget(m_navHeadingLabel);
     layout->addSpacing(2);
 
     return sidebar;
@@ -236,11 +388,11 @@ QWidget* MainWindow::createHeader()
     titleGroup->addWidget(m_headerTitleLabel);
     titleGroup->addWidget(m_headerSubtitleLabel);
 
-    auto* identityLabel = new QLabel(tr("GRAPHICS LAB"), header);
-    identityLabel->setObjectName(QStringLiteral("headerBadge"));
+    m_headerBadgeLabel = new QLabel(tr("GRAPHICS LAB"), header);
+    m_headerBadgeLabel->setObjectName(QStringLiteral("headerBadge"));
 
     layout->addLayout(titleGroup, 1);
-    layout->addWidget(identityLabel, 0, Qt::AlignVCenter);
+    layout->addWidget(m_headerBadgeLabel, 0, Qt::AlignVCenter);
 
     return header;
 }
@@ -280,7 +432,12 @@ void MainWindow::registerPage(PageId id,
 
 void MainWindow::applyStyleSheet()
 {
-    const QString navAlign = isRightToLeft() ? QStringLiteral("right") : QStringLiteral("left");
+    const bool rtl = isRightToLeft();
+    const QString navAlign = rtl ? QStringLiteral("right") : QStringLiteral("left");
+    const QString brandLetterSpacing = rtl ? QStringLiteral("0px") : QStringLiteral("0.6px");
+    const QString sectionLetterSpacing = rtl ? QStringLiteral("0px") : QStringLiteral("0.8px");
+    const QString cardTagLetterSpacing = rtl ? QStringLiteral("0px") : QStringLiteral("0.7px");
+    const QString tabSpacingMargin = rtl ? QStringLiteral("margin-left: 4px;") : QStringLiteral("margin-right: 4px;");
     const QString css = QStringLiteral(R"(
         QWidget#centralRoot,
         QWidget#contentPane,
@@ -301,7 +458,7 @@ void MainWindow::applyStyleSheet()
             color: #FFFFFF;
             font-size: 16px;
             font-weight: 700;
-            letter-spacing: 0.6px;
+            letter-spacing: %2;
         }
 
         QLabel#brandSubtitle {
@@ -319,7 +476,7 @@ void MainWindow::applyStyleSheet()
             color: #7D97B2;
             font-size: 10px;
             font-weight: 700;
-            letter-spacing: 0.8px;
+            letter-spacing: %3;
             padding: 2px 6px;
         }
 
@@ -332,7 +489,7 @@ void MainWindow::applyStyleSheet()
             text-align: %1;
             font-size: 13px;
             font-weight: 500;
-        })").arg(navAlign)
+        })").arg(navAlign, brandLetterSpacing, sectionLetterSpacing)
         + QStringLiteral(R"(
 
         QPushButton[navButton="true"]:hover {
@@ -344,6 +501,33 @@ void MainWindow::applyStyleSheet()
             background-color: #1A6B7C;
             color: #FFFFFF;
             font-weight: 600;
+        }
+
+        QLabel#sidebarLanguageLabel {
+            color: #9FB3C8;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        QComboBox#comboLanguage {
+            background-color: #1A334D;
+            color: #FFFFFF;
+            border: 1px solid #2C4A68;
+            border-radius: 5px;
+            padding: 4px 8px;
+            font-size: 11px;
+        }
+
+        QComboBox#comboLanguage:hover {
+            border-color: #4A7A96;
+        }
+
+        QComboBox#comboLanguage QAbstractItemView {
+            background-color: #0F2338;
+            color: #FFFFFF;
+            selection-background-color: #1A6B7C;
+            selection-color: #FFFFFF;
+            border: 1px solid #2C4A68;
         }
 
         QLabel#sidebarFooterLabel {
@@ -388,8 +572,9 @@ void MainWindow::applyStyleSheet()
             color: #1A6B7C;
             font-size: 11px;
             font-weight: 700;
-            letter-spacing: 0.8px;
-        }
+            letter-spacing: %1;
+        })").arg(sectionLetterSpacing)
+        + QStringLiteral(R"(
 
         QLabel#heroTitle {
             color: #0F2338;
@@ -450,8 +635,9 @@ void MainWindow::applyStyleSheet()
             color: #1A6B7C;
             font-size: 10px;
             font-weight: 700;
-            letter-spacing: 0.7px;
-        }
+            letter-spacing: %1;
+        })").arg(cardTagLetterSpacing)
+        + QStringLiteral(R"(
 
         QLabel#cardTitle {
             color: #0F2338;
@@ -595,7 +781,7 @@ void MainWindow::applyStyleSheet()
             border-top-left-radius: 6px;
             border-top-right-radius: 6px;
             padding: 8px 18px;
-            margin-right: 4px;
+            %1
             font-size: 12px;
             font-weight: 600;
         }
@@ -940,6 +1126,6 @@ void MainWindow::applyStyleSheet()
             font-size: 11px;
             font-weight: 700;
         }
-    )");
+    )").arg(tabSpacingMargin);
     setStyleSheet(css);
 }

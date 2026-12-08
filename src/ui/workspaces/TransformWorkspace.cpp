@@ -7,12 +7,14 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QListWidget>
+#include <QLocale>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -32,7 +34,8 @@ namespace {
 QWidget* createTransformLegendSwatch(const QString& colorHex,
                                      const QString& borderHex,
                                      const QString& labelText,
-                                     QWidget* parent)
+                                     QWidget* parent,
+                                     QLabel** outLabel = nullptr)
 {
     auto* item = new QWidget(parent);
     auto* layout = new QHBoxLayout(item);
@@ -47,6 +50,9 @@ QWidget* createTransformLegendSwatch(const QString& colorHex,
 
     auto* label = new QLabel(labelText, item);
     label->setObjectName(QStringLiteral("legendText"));
+    if (outLabel) {
+        *outLabel = label;
+    }
 
     layout->addWidget(swatch);
     layout->addWidget(label);
@@ -62,6 +68,8 @@ QDoubleSpinBox* createParamSpin(double minVal,
 {
     auto* spin = new QDoubleSpinBox(parent);
     spin->setObjectName(objectName);
+    spin->setLocale(QLocale::c());
+    spin->setLayoutDirection(Qt::LeftToRight);
     spin->setRange(minVal, maxVal);
     spin->setDecimals(2);
     spin->setSingleStep(stepVal);
@@ -70,7 +78,10 @@ QDoubleSpinBox* createParamSpin(double minVal,
     return spin;
 }
 
-QFrame* createMatrixBox(const QString& title, std::array<QLabel*, 9>& outCells, QWidget* parent)
+QFrame* createMatrixBox(const QString& title,
+                        std::array<QLabel*, 9>& outCells,
+                        QLabel** outHeading,
+                        QWidget* parent)
 {
     auto* box = new QFrame(parent);
     box->setObjectName(QStringLiteral("matrixPanel"));
@@ -81,15 +92,20 @@ QFrame* createMatrixBox(const QString& title, std::array<QLabel*, 9>& outCells, 
     auto* heading = new QLabel(title, box);
     heading->setObjectName(QStringLiteral("matrixTitleLabel"));
     layout->addWidget(heading);
+    if (outHeading) {
+        *outHeading = heading;
+    }
 
-    auto* grid = new QGridLayout();
+    auto* gridHost = new QWidget(box);
+    gridHost->setLayoutDirection(Qt::LeftToRight);
+    auto* grid = new QGridLayout(gridHost);
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setHorizontalSpacing(6);
     grid->setVerticalSpacing(3);
 
     for (int r = 0; r < 3; ++r) {
         for (int c = 0; c < 3; ++c) {
-            auto* cell = new QLabel(QStringLiteral("0"), box);
+            auto* cell = new QLabel(QStringLiteral("0"), gridHost);
             cell->setObjectName(QStringLiteral("matrixCellLabel"));
             cell->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             cell->setMinimumWidth(24);
@@ -101,7 +117,7 @@ QFrame* createMatrixBox(const QString& title, std::array<QLabel*, 9>& outCells, 
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(2, 1);
 
-    layout->addLayout(grid);
+    layout->addWidget(gridHost);
     return box;
 }
 
@@ -136,16 +152,16 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     shapeLayout->setContentsMargins(10, 8, 10, 8);
     shapeLayout->setSpacing(6);
 
-    auto* shapeHeading = new QLabel(tr("Polygon Vertices"), shapeCard);
-    shapeHeading->setObjectName(QStringLiteral("panelHeading"));
-    shapeLayout->addWidget(shapeHeading);
+    m_shapeHeading = new QLabel(tr("Polygon Vertices"), shapeCard);
+    m_shapeHeading->setObjectName(QStringLiteral("panelHeading"));
+    shapeLayout->addWidget(m_shapeHeading);
 
     auto* presetRow = new QHBoxLayout();
     presetRow->setContentsMargins(0, 0, 0, 0);
     presetRow->setSpacing(6);
 
-    auto* presetLabel = new QLabel(tr("Preset:"), shapeCard);
-    presetLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_presetLabel = new QLabel(tr("Preset:"), shapeCard);
+    m_presetLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
     m_presetCombo = new QComboBox(shapeCard);
     m_presetCombo->setObjectName(QStringLiteral("comboShapePreset"));
@@ -153,12 +169,13 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     m_presetCombo->addItem(tr("Rectangle"));
     m_presetCombo->addItem(tr("Custom"));
 
-    presetRow->addWidget(presetLabel);
+    presetRow->addWidget(m_presetLabel);
     presetRow->addWidget(m_presetCombo, 1);
     shapeLayout->addLayout(presetRow);
 
     m_vertexEditorTable = new QTableWidget(shapeCard);
     m_vertexEditorTable->setObjectName(QStringLiteral("vertexEditorTable"));
+    m_vertexEditorTable->setLocale(QLocale::c());
     m_vertexEditorTable->setColumnCount(3);
     m_vertexEditorTable->setHorizontalHeaderLabels({tr("Vertex"), tr("X"), tr("Y")});
     m_vertexEditorTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -195,16 +212,16 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     opLayout->setContentsMargins(10, 8, 10, 8);
     opLayout->setSpacing(6);
 
-    auto* opHeading = new QLabel(tr("Transformations Sequence"), opCard);
-    opHeading->setObjectName(QStringLiteral("panelHeading"));
-    opLayout->addWidget(opHeading);
+    m_opHeading = new QLabel(tr("Transformations Sequence"), opCard);
+    m_opHeading->setObjectName(QStringLiteral("panelHeading"));
+    opLayout->addWidget(m_opHeading);
 
     auto* exampleRow = new QHBoxLayout();
     exampleRow->setContentsMargins(0, 0, 0, 0);
     exampleRow->setSpacing(6);
 
-    auto* exampleLabel = new QLabel(tr("Example:"), opCard);
-    exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_exampleLabel = new QLabel(tr("Example:"), opCard);
+    m_exampleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
     m_exampleCombo = new QComboBox(opCard);
     m_exampleCombo->setObjectName(QStringLiteral("comboTransformExample"));
@@ -219,7 +236,7 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     m_exampleCombo->addItem(tr("Custom"));
     m_exampleCombo->setCurrentIndex(8); // Empty queue at startup
 
-    exampleRow->addWidget(exampleLabel);
+    exampleRow->addWidget(m_exampleLabel);
     exampleRow->addWidget(m_exampleCombo, 1);
     opLayout->addLayout(exampleRow);
 
@@ -227,8 +244,8 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     typeRow->setContentsMargins(0, 0, 0, 0);
     typeRow->setSpacing(6);
 
-    auto* typeLabel = new QLabel(tr("Type:"), opCard);
-    typeLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_typeLabel = new QLabel(tr("Type:"), opCard);
+    m_typeLabel->setObjectName(QStringLiteral("inputFieldLabel"));
 
     m_transformTypeCombo = new QComboBox(opCard);
     m_transformTypeCombo->setObjectName(QStringLiteral("comboTransformType"));
@@ -238,7 +255,7 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     m_transformTypeCombo->addItem(tr("Reflection"), static_cast<int>(TransformType::Reflection));
     m_transformTypeCombo->addItem(tr("Shearing"), static_cast<int>(TransformType::Shearing));
 
-    typeRow->addWidget(typeLabel);
+    typeRow->addWidget(m_typeLabel);
     typeRow->addWidget(m_transformTypeCombo, 1);
     opLayout->addLayout(typeRow);
 
@@ -253,13 +270,13 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     transGrid->setVerticalSpacing(4);
     m_txSpin = createParamSpin(-100.0, 100.0, 2.0, 1.0, QStringLiteral("spinTx"), transPage);
     m_tySpin = createParamSpin(-100.0, 100.0, 3.0, 1.0, QStringLiteral("spinTy"), transPage);
-    auto* txLbl = new QLabel(tr("tx:"), transPage);
-    txLbl->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* tyLbl = new QLabel(tr("ty:"), transPage);
-    tyLbl->setObjectName(QStringLiteral("inputFieldLabel"));
-    transGrid->addWidget(txLbl, 0, 0);
+    m_txLabel = new QLabel(tr("tx:"), transPage);
+    m_txLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_tyLabel = new QLabel(tr("ty:"), transPage);
+    m_tyLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    transGrid->addWidget(m_txLabel, 0, 0);
     transGrid->addWidget(m_txSpin, 0, 1);
-    transGrid->addWidget(tyLbl, 0, 2);
+    transGrid->addWidget(m_tyLabel, 0, 2);
     transGrid->addWidget(m_tySpin, 0, 3);
     transGrid->setColumnStretch(1, 1);
     transGrid->setColumnStretch(3, 1);
@@ -273,13 +290,13 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     scaleGrid->setVerticalSpacing(4);
     m_sxSpin = createParamSpin(-5.0, 5.0, 2.0, 0.5, QStringLiteral("spinSx"), scalePage);
     m_sySpin = createParamSpin(-5.0, 5.0, 2.0, 0.5, QStringLiteral("spinSy"), scalePage);
-    auto* sxLbl = new QLabel(tr("sx:"), scalePage);
-    sxLbl->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* syLbl = new QLabel(tr("sy:"), scalePage);
-    syLbl->setObjectName(QStringLiteral("inputFieldLabel"));
-    scaleGrid->addWidget(sxLbl, 0, 0);
+    m_sxLabel = new QLabel(tr("sx:"), scalePage);
+    m_sxLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_syLabel = new QLabel(tr("sy:"), scalePage);
+    m_syLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    scaleGrid->addWidget(m_sxLabel, 0, 0);
     scaleGrid->addWidget(m_sxSpin, 0, 1);
-    scaleGrid->addWidget(syLbl, 0, 2);
+    scaleGrid->addWidget(m_syLabel, 0, 2);
     scaleGrid->addWidget(m_sySpin, 0, 3);
     scaleGrid->setColumnStretch(1, 1);
     scaleGrid->setColumnStretch(3, 1);
@@ -295,17 +312,17 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     m_angleSpin->setSuffix(QStringLiteral("°"));
     m_pivotXSpin = createParamSpin(-100.0, 100.0, 0.0, 1.0, QStringLiteral("spinPivotX"), rotPage);
     m_pivotYSpin = createParamSpin(-100.0, 100.0, 0.0, 1.0, QStringLiteral("spinPivotY"), rotPage);
-    auto* angLbl = new QLabel(tr("Angle:"), rotPage);
-    angLbl->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* pxLbl = new QLabel(tr("Px:"), rotPage);
-    pxLbl->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* pyLbl = new QLabel(tr("Py:"), rotPage);
-    pyLbl->setObjectName(QStringLiteral("inputFieldLabel"));
-    rotGrid->addWidget(angLbl, 0, 0);
+    m_angleLabel = new QLabel(tr("Angle:"), rotPage);
+    m_angleLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_pivotXLabel = new QLabel(tr("Px:"), rotPage);
+    m_pivotXLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_pivotYLabel = new QLabel(tr("Py:"), rotPage);
+    m_pivotYLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    rotGrid->addWidget(m_angleLabel, 0, 0);
     rotGrid->addWidget(m_angleSpin, 0, 1, 1, 3);
-    rotGrid->addWidget(pxLbl, 1, 0);
+    rotGrid->addWidget(m_pivotXLabel, 1, 0);
     rotGrid->addWidget(m_pivotXSpin, 1, 1);
-    rotGrid->addWidget(pyLbl, 1, 2);
+    rotGrid->addWidget(m_pivotYLabel, 1, 2);
     rotGrid->addWidget(m_pivotYSpin, 1, 3);
     rotGrid->setColumnStretch(1, 1);
     rotGrid->setColumnStretch(3, 1);
@@ -322,9 +339,9 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     m_reflectionCombo->addItem(tr("Y-axis (x = 0)"), static_cast<int>(ReflectionAxis::YAxis));
     m_reflectionCombo->addItem(tr("Origin (0, 0)"), static_cast<int>(ReflectionAxis::Origin));
     m_reflectionCombo->addItem(tr("Line y = x"), static_cast<int>(ReflectionAxis::LineYEqualsX));
-    auto* axisLbl = new QLabel(tr("Axis:"), reflPage);
-    axisLbl->setObjectName(QStringLiteral("inputFieldLabel"));
-    reflRow->addWidget(axisLbl);
+    m_reflAxisLabel = new QLabel(tr("Axis:"), reflPage);
+    m_reflAxisLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    reflRow->addWidget(m_reflAxisLabel);
     reflRow->addWidget(m_reflectionCombo, 1);
     m_paramStack->addWidget(reflPage);
 
@@ -339,13 +356,13 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     m_shearAxisCombo->addItem(tr("Horizontal (shx)"), static_cast<int>(ShearAxis::Horizontal));
     m_shearAxisCombo->addItem(tr("Vertical (shy)"), static_cast<int>(ShearAxis::Vertical));
     m_shearFactorSpin = createParamSpin(-5.0, 5.0, 1.0, 0.5, QStringLiteral("spinShearFactor"), shearPage);
-    auto* modeLbl = new QLabel(tr("Mode:"), shearPage);
-    modeLbl->setObjectName(QStringLiteral("inputFieldLabel"));
-    auto* factorLbl = new QLabel(tr("Factor:"), shearPage);
-    factorLbl->setObjectName(QStringLiteral("inputFieldLabel"));
-    shearGrid->addWidget(modeLbl, 0, 0);
+    m_shearModeLabel = new QLabel(tr("Mode:"), shearPage);
+    m_shearModeLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    m_shearFactorLabel = new QLabel(tr("Factor:"), shearPage);
+    m_shearFactorLabel->setObjectName(QStringLiteral("inputFieldLabel"));
+    shearGrid->addWidget(m_shearModeLabel, 0, 0);
     shearGrid->addWidget(m_shearAxisCombo, 0, 1);
-    shearGrid->addWidget(factorLbl, 1, 0);
+    shearGrid->addWidget(m_shearFactorLabel, 1, 0);
     shearGrid->addWidget(m_shearFactorSpin, 1, 1);
     shearGrid->setColumnStretch(1, 1);
     m_paramStack->addWidget(shearPage);
@@ -357,11 +374,11 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     m_addOpBtn->setCursor(Qt::PointingHandCursor);
     opLayout->addWidget(m_addOpBtn);
 
-    auto* orderHint = new QLabel(
+    m_orderHintLabel = new QLabel(
         tr("Applied top to bottom (rightmost matrix acts first on P)."), opCard);
-    orderHint->setObjectName(QStringLiteral("orderHintLabel"));
-    orderHint->setWordWrap(true);
-    opLayout->addWidget(orderHint);
+    m_orderHintLabel->setObjectName(QStringLiteral("orderHintLabel"));
+    m_orderHintLabel->setWordWrap(true);
+    opLayout->addWidget(m_orderHintLabel);
 
     m_operationList = new QListWidget(opCard);
     m_operationList->setObjectName(QStringLiteral("operationListWidget"));
@@ -428,9 +445,9 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     legendRow->setContentsMargins(0, 0, 0, 0);
     legendRow->setSpacing(10);
     legendRow->addWidget(createTransformLegendSwatch(
-        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Original Polygon"), m_canvasCard));
+        QStringLiteral("#2563EB"), QStringLiteral("#1D4ED8"), tr("Original Polygon"), m_canvasCard, &m_legendOriginalLabel));
     legendRow->addWidget(createTransformLegendSwatch(
-        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Transformed Polygon"), m_canvasCard));
+        QStringLiteral("#1A6B7C"), QStringLiteral("#0F4C59"), tr("Transformed Polygon"), m_canvasCard, &m_legendTransformedLabel));
     legendRow->addStretch(1);
     canvasLayout->addLayout(legendRow);
 
@@ -463,31 +480,31 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     detailsLayout->setContentsMargins(12, 10, 12, 10);
     detailsLayout->setSpacing(8);
 
-    auto* detailsHeading = new QLabel(tr("Step Details & Homogeneous Matrices"), detailsCard);
-    detailsHeading->setObjectName(QStringLiteral("panelHeading"));
-    detailsLayout->addWidget(detailsHeading);
+    m_detailsHeading = new QLabel(tr("Step Details & Homogeneous Matrices"), detailsCard);
+    m_detailsHeading->setObjectName(QStringLiteral("panelHeading"));
+    detailsLayout->addWidget(m_detailsHeading);
 
     auto* metaGrid = new QGridLayout();
     metaGrid->setContentsMargins(0, 0, 0, 0);
     metaGrid->setHorizontalSpacing(8);
     metaGrid->setVerticalSpacing(4);
 
-    auto* stepKey = new QLabel(tr("Step:"), detailsCard);
-    stepKey->setObjectName(QStringLiteral("infoKeyLabel"));
+    m_stepKeyLabel = new QLabel(tr("Step:"), detailsCard);
+    m_stepKeyLabel->setObjectName(QStringLiteral("infoKeyLabel"));
     m_stepValue = new QLabel(QStringLiteral("-"), detailsCard);
     m_stepValue->setObjectName(QStringLiteral("lblTransformStepValue"));
     m_stepValue->setProperty("infoValue", true);
 
-    auto* opKey = new QLabel(tr("Operation:"), detailsCard);
-    opKey->setObjectName(QStringLiteral("infoKeyLabel"));
+    m_opKeyLabel = new QLabel(tr("Operation:"), detailsCard);
+    m_opKeyLabel->setObjectName(QStringLiteral("infoKeyLabel"));
     m_opValue = new QLabel(QStringLiteral("-"), detailsCard);
     m_opValue->setObjectName(QStringLiteral("lblTransformOpValue"));
     m_opValue->setProperty("infoValue", true);
     m_opValue->setWordWrap(true);
 
-    metaGrid->addWidget(stepKey, 0, 0);
+    metaGrid->addWidget(m_stepKeyLabel, 0, 0);
     metaGrid->addWidget(m_stepValue, 0, 1);
-    metaGrid->addWidget(opKey, 1, 0);
+    metaGrid->addWidget(m_opKeyLabel, 1, 0);
     metaGrid->addWidget(m_opValue, 1, 1);
     metaGrid->setColumnStretch(1, 1);
     detailsLayout->addLayout(metaGrid);
@@ -495,8 +512,8 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     auto* matricesRow = new QHBoxLayout();
     matricesRow->setContentsMargins(0, 0, 0, 0);
     matricesRow->setSpacing(8);
-    matricesRow->addWidget(createMatrixBox(tr("Applied M_k"), m_appliedMatrixLabels, detailsCard), 1);
-    matricesRow->addWidget(createMatrixBox(tr("Composite M_total"), m_compositeMatrixLabels, detailsCard), 1);
+    matricesRow->addWidget(createMatrixBox(tr("Applied M_k"), m_appliedMatrixLabels, &m_appliedMatrixHeading, detailsCard), 1);
+    matricesRow->addWidget(createMatrixBox(tr("Composite M_total"), m_compositeMatrixLabels, &m_compositeMatrixHeading, detailsCard), 1);
     detailsLayout->addLayout(matricesRow);
 
     m_explanationValue = new QLabel(QStringLiteral("-"), detailsCard);
@@ -512,9 +529,9 @@ TransformWorkspace::TransformWorkspace(QWidget* parent)
     traceLayout->setContentsMargins(12, 10, 12, 10);
     traceLayout->setSpacing(8);
 
-    auto* traceHeading = new QLabel(tr("Vertex Coordinates (Column Vectors)"), traceCard);
-    traceHeading->setObjectName(QStringLiteral("panelHeading"));
-    traceLayout->addWidget(traceHeading);
+    m_traceHeading = new QLabel(tr("Vertex Coordinates (Column Vectors)"), traceCard);
+    m_traceHeading->setObjectName(QStringLiteral("panelHeading"));
+    traceLayout->addWidget(m_traceHeading);
 
     m_coordTraceTable = new QTableWidget(traceCard);
     m_coordTraceTable->setObjectName(QStringLiteral("stepTable"));
@@ -1034,11 +1051,23 @@ void TransformWorkspace::onOperationSelectionChanged()
 
 void TransformWorkspace::refreshOperationListLabels()
 {
+    const int savedRow = m_operationList->currentRow();
     const QSignalBlocker blocker(m_operationList);
-    m_operationList->clear();
-    for (int i = 0; i < static_cast<int>(m_operations.size()); ++i) {
-        m_operationList->addItem(
-            formatOperationLabel(i + 1, m_operations[static_cast<std::size_t>(i)]));
+    if (m_operationList->count() == static_cast<int>(m_operations.size())) {
+        for (int i = 0; i < static_cast<int>(m_operations.size()); ++i) {
+            if (QListWidgetItem* item = m_operationList->item(i)) {
+                item->setText(formatOperationLabel(i + 1, m_operations[static_cast<std::size_t>(i)]));
+            }
+        }
+    } else {
+        m_operationList->clear();
+        for (int i = 0; i < static_cast<int>(m_operations.size()); ++i) {
+            m_operationList->addItem(
+                formatOperationLabel(i + 1, m_operations[static_cast<std::size_t>(i)]));
+        }
+        if (savedRow >= 0 && savedRow < m_operationList->count()) {
+            m_operationList->setCurrentRow(savedRow);
+        }
     }
 }
 
@@ -1061,10 +1090,12 @@ void TransformWorkspace::runSequence()
     const Polygon2d polygon = readPolygonFromEditor(&polygonOk);
     if (!polygonOk) {
         invalidateTrace();
+        m_invalidPolygonError = true;
         m_summaryLabel->setText(tr("Invalid vertex coordinates. Please enter finite numbers."));
         return;
     }
 
+    m_invalidPolygonError = false;
     m_trace = generateTransformTrace(polygon, m_operations);
     m_traceValid = m_trace.isValid();
     if (!m_traceValid) {
@@ -1107,6 +1138,7 @@ void TransformWorkspace::onPlaybackStepChanged(int index)
 void TransformWorkspace::invalidateTrace()
 {
     m_traceValid = false;
+    m_invalidPolygonError = false;
     m_trace.steps.clear();
     m_trace.finalPolygon.clear();
 
@@ -1285,33 +1317,42 @@ QString TransformWorkspace::buildStepExplanation(const TransformStep& step) cons
                  formatMatrixNumber(-op.pivot.x),
                  formatMatrixNumber(-op.pivot.y));
     case TransformType::Reflection: {
-        QString axisDetail;
         switch (op.reflectionAxis) {
         case ReflectionAxis::XAxis:
-            axisDetail = tr("X-axis (y = 0), matrix M_X = [[1,0,0],[0,-1,0],[0,0,1]] (maps (x, y) -> (x, -y))");
-            break;
+            return tr("Step %1: Reflected across X-axis (y = 0), matrix M_X = [[1,0,0],[0,-1,0],[0,0,1]] "
+                      "(maps (x, y) -> (x, -y)) using M%2; M_total = M%2 * M_prev (rightmost matrix acts first).")
+                .arg(displayStep)
+                .arg(opNum);
         case ReflectionAxis::YAxis:
-            axisDetail = tr("Y-axis (x = 0), matrix M_Y = [[-1,0,0],[0,1,0],[0,0,1]] (maps (x, y) -> (-x, y))");
-            break;
+            return tr("Step %1: Reflected across Y-axis (x = 0), matrix M_Y = [[-1,0,0],[0,1,0],[0,0,1]] "
+                      "(maps (x, y) -> (-x, y)) using M%2; M_total = M%2 * M_prev (rightmost matrix acts first).")
+                .arg(displayStep)
+                .arg(opNum);
         case ReflectionAxis::Origin:
-            axisDetail = tr("Origin (0, 0), matrix M_O = [[-1,0,0],[0,-1,0],[0,0,1]] (maps (x, y) -> (-x, -y))");
-            break;
+            return tr("Step %1: Reflected across Origin (0, 0), matrix M_O = [[-1,0,0],[0,-1,0],[0,0,1]] "
+                      "(maps (x, y) -> (-x, -y)) using M%2; M_total = M%2 * M_prev (rightmost matrix acts first).")
+                .arg(displayStep)
+                .arg(opNum);
         case ReflectionAxis::LineYEqualsX:
-            axisDetail = tr("Line y = x, matrix M_{y=x} = [[0,1,0],[1,0,0],[0,0,1]] (swaps (x, y) -> (y, x))");
-            break;
+            return tr("Step %1: Reflected across Line y = x, matrix M_{y=x} = [[0,1,0],[1,0,0],[0,0,1]] "
+                      "(swaps (x, y) -> (y, x)) using M%2; M_total = M%2 * M_prev (rightmost matrix acts first).")
+                .arg(displayStep)
+                .arg(opNum);
         }
-        return tr("Step %1: Reflected across %2 using M%3; M_total = M%3 * M_prev (rightmost matrix acts first).")
-            .arg(displayStep)
-            .arg(axisDetail)
-            .arg(opNum);
+        break;
     }
     case TransformType::Shearing: {
-        const QString shearEq = (op.shearAxis == ShearAxis::Horizontal)
-            ? tr("horizontal shear (shx = %1, x' = x + %1*y)").arg(formatMatrixNumber(op.shearFactor))
-            : tr("vertical shear (shy = %1, y' = y + %1*x)").arg(formatMatrixNumber(op.shearFactor));
-        return tr("Step %1: Applied %2 via M%3; M_total = M%3 * M_prev (rightmost matrix acts first).")
+        if (op.shearAxis == ShearAxis::Horizontal) {
+            return tr("Step %1: Applied horizontal shear (shx = %2, x' = x + %2*y) via M%3; "
+                      "M_total = M%3 * M_prev (rightmost matrix acts first).")
+                .arg(displayStep)
+                .arg(formatMatrixNumber(op.shearFactor))
+                .arg(opNum);
+        }
+        return tr("Step %1: Applied vertical shear (shy = %2, y' = y + %2*x) via M%3; "
+                  "M_total = M%3 * M_prev (rightmost matrix acts first).")
             .arg(displayStep)
-            .arg(shearEq)
+            .arg(formatMatrixNumber(op.shearFactor))
             .arg(opNum);
     }
     }
@@ -1391,5 +1432,143 @@ void TransformWorkspace::updateResponsiveLayout()
         m_rightGrid->setColumnStretch(1, 1);
         m_rightGrid->setRowStretch(0, 1);
         m_rightGrid->setRowStretch(1, 0);
+    }
+}
+
+void TransformWorkspace::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::LanguageChange) {
+        retranslateUi();
+    }
+}
+
+void TransformWorkspace::retranslateUi()
+{
+    m_shapeHeading->setText(tr("Polygon Vertices"));
+    m_presetLabel->setText(tr("Preset:"));
+    {
+        const QSignalBlocker blocker(m_presetCombo);
+        if (m_presetCombo->count() >= 3) {
+            m_presetCombo->setItemText(0, tr("Triangle"));
+            m_presetCombo->setItemText(1, tr("Rectangle"));
+            m_presetCombo->setItemText(2, tr("Custom"));
+        }
+    }
+    m_vertexEditorTable->setHorizontalHeaderLabels({tr("Vertex"), tr("X"), tr("Y")});
+    m_addVertexBtn->setText(tr("Add Vertex"));
+    m_removeVertexBtn->setText(tr("Remove Vertex"));
+
+    m_opHeading->setText(tr("Transformations Sequence"));
+    m_exampleLabel->setText(tr("Example:"));
+    {
+        const QSignalBlocker blocker(m_exampleCombo);
+        if (m_exampleCombo->count() >= 9) {
+            m_exampleCombo->setItemText(0, tr("Translation"));
+            m_exampleCombo->setItemText(1, tr("Scaling"));
+            m_exampleCombo->setItemText(2, tr("Rotation"));
+            m_exampleCombo->setItemText(3, tr("Arbitrary-Pivot Rotation"));
+            m_exampleCombo->setItemText(4, tr("Reflection"));
+            m_exampleCombo->setItemText(5, tr("Horizontal Shearing"));
+            m_exampleCombo->setItemText(6, tr("Vertical Shearing"));
+            m_exampleCombo->setItemText(7, tr("Composite Transformation"));
+            m_exampleCombo->setItemText(8, tr("Custom"));
+        }
+    }
+
+    m_typeLabel->setText(tr("Type:"));
+    {
+        const QSignalBlocker blocker(m_transformTypeCombo);
+        if (m_transformTypeCombo->count() >= 5) {
+            m_transformTypeCombo->setItemText(0, tr("Translation"));
+            m_transformTypeCombo->setItemText(1, tr("Scaling"));
+            m_transformTypeCombo->setItemText(2, tr("Rotation"));
+            m_transformTypeCombo->setItemText(3, tr("Reflection"));
+            m_transformTypeCombo->setItemText(4, tr("Shearing"));
+        }
+    }
+
+    m_txLabel->setText(tr("tx:"));
+    m_tyLabel->setText(tr("ty:"));
+    m_sxLabel->setText(tr("sx:"));
+    m_syLabel->setText(tr("sy:"));
+    m_angleLabel->setText(tr("Angle:"));
+    m_pivotXLabel->setText(tr("Px:"));
+    m_pivotYLabel->setText(tr("Py:"));
+    m_reflAxisLabel->setText(tr("Axis:"));
+    {
+        const QSignalBlocker blocker(m_reflectionCombo);
+        if (m_reflectionCombo->count() >= 4) {
+            m_reflectionCombo->setItemText(0, tr("X-axis (y = 0)"));
+            m_reflectionCombo->setItemText(1, tr("Y-axis (x = 0)"));
+            m_reflectionCombo->setItemText(2, tr("Origin (0, 0)"));
+            m_reflectionCombo->setItemText(3, tr("Line y = x"));
+        }
+    }
+    m_shearModeLabel->setText(tr("Mode:"));
+    m_shearFactorLabel->setText(tr("Factor:"));
+    {
+        const QSignalBlocker blocker(m_shearAxisCombo);
+        if (m_shearAxisCombo->count() >= 2) {
+            m_shearAxisCombo->setItemText(0, tr("Horizontal (shx)"));
+            m_shearAxisCombo->setItemText(1, tr("Vertical (shy)"));
+        }
+    }
+
+    m_addOpBtn->setText(tr("Add Operation"));
+    m_orderHintLabel->setText(tr("Applied top to bottom (rightmost matrix acts first on P)."));
+    m_moveUpBtn->setText(tr("Up"));
+    m_moveDownBtn->setText(tr("Down"));
+    m_removeOpBtn->setText(tr("Remove"));
+    m_runBtn->setText(tr("Run Sequence"));
+
+    refreshOperationListLabels();
+
+    m_legendOriginalLabel->setText(tr("Original Polygon"));
+    m_legendTransformedLabel->setText(tr("Transformed Polygon"));
+    m_detailsHeading->setText(tr("Step Details & Homogeneous Matrices"));
+    m_stepKeyLabel->setText(tr("Step:"));
+    m_opKeyLabel->setText(tr("Operation:"));
+    m_appliedMatrixHeading->setText(tr("Applied M_k"));
+    m_compositeMatrixHeading->setText(tr("Composite M_total"));
+    m_traceHeading->setText(tr("Vertex Coordinates (Column Vectors)"));
+
+    m_coordTraceTable->setHorizontalHeaderLabels({
+        tr("Vertex"),
+        tr("Before (x, y)"),
+        tr("After (x', y')")
+    });
+
+    if (m_traceValid) {
+        if (m_operations.empty()) {
+            m_summaryLabel->setText(
+                tr("Original polygon loaded (%1 vertices). Add operations and click Run Sequence.")
+                    .arg(m_trace.originalPolygon.size()));
+        } else {
+            QStringList matrixChain;
+            for (int i = static_cast<int>(m_operations.size()); i >= 1; --i) {
+                matrixChain << QStringLiteral("M%1").arg(i);
+            }
+            m_summaryLabel->setText(
+                tr("Executed %1 transformation(s) on %2 vertices: v' = M_total * v where M_total = %3 (rightmost acts first).")
+                    .arg(m_operations.size())
+                    .arg(m_trace.originalPolygon.size())
+                    .arg(matrixChain.join(QStringLiteral(" * "))));
+        }
+
+        const int savedTraceRow = m_coordTraceTable->currentRow();
+        const int savedTraceCol = m_coordTraceTable->currentColumn();
+        applyStepToUi(m_playbackBar->currentStep());
+        if (savedTraceRow >= 0 && savedTraceRow < m_coordTraceTable->rowCount()) {
+            const QSignalBlocker blocker(m_coordTraceTable);
+            m_coordTraceTable->setCurrentCell(savedTraceRow, std::max(0, savedTraceCol),
+                                              QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        }
+    } else if (m_invalidPolygonError) {
+        m_summaryLabel->setText(tr("Invalid vertex coordinates. Please enter finite numbers."));
+        m_explanationValue->setText(tr("No active transformation trace. Press Run Sequence."));
+    } else {
+        m_summaryLabel->setText(tr("Inputs or sequence modified — click Run Sequence to execute."));
+        m_explanationValue->setText(tr("No active transformation trace. Press Run Sequence."));
     }
 }
