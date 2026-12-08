@@ -458,20 +458,30 @@ void LineDrawingWorkspace::updateParametersSummary()
     }
 
     if (m_trace.algorithm == LineAlgorithm::DDA) {
+        if (m_trace.totalSteps == 0) {
+            m_summaryLabel->setText(
+                tr("DDA (Degenerate): start = end = (%1, %2), dx = 0, dy = 0, steps = max(|dx|,|dy|) = 0 (single pixel, no division).")
+                    .arg(m_trace.start.x)
+                    .arg(m_trace.start.y));
+        } else {
+            m_summaryLabel->setText(
+                tr("DDA: dx = %1, dy = %2, steps = max(|dx|,|dy|) = %3, xInc = dx/steps = %4, yInc = dy/steps = %5")
+                    .arg(m_trace.dx)
+                    .arg(m_trace.dy)
+                    .arg(m_trace.totalSteps)
+                    .arg(QString::number(m_trace.xIncrement, 'f', 3))
+                    .arg(QString::number(m_trace.yIncrement, 'f', 3)));
+        }
+    } else {
+        const QString majorAxis = m_trace.xMajor ? tr("X") : tr("Y");
+        const int minorSpan = m_trace.xMajor ? m_trace.dy : m_trace.dx;
         m_summaryLabel->setText(
-            tr("DDA Parameters: dx = %1, dy = %2, steps = %3, xInc = %4, yInc = %5")
+            tr("Bresenham (%1-major): |dx| = %2, |dy| = %3, major = %4, minor = %5, p0 = 2*minor - major = %6, step = (%7, %8)")
+                .arg(majorAxis)
                 .arg(m_trace.dx)
                 .arg(m_trace.dy)
                 .arg(m_trace.totalSteps)
-                .arg(QString::number(m_trace.xIncrement, 'f', 3))
-                .arg(QString::number(m_trace.yIncrement, 'f', 3)));
-    } else {
-        const QString majorAxis = m_trace.xMajor ? tr("X") : tr("Y");
-        m_summaryLabel->setText(
-            tr("Bresenham Parameters: |dx| = %1, |dy| = %2, major = %3, p0 = %4, sx = %5, sy = %6")
-                .arg(m_trace.dx)
-                .arg(m_trace.dy)
-                .arg(majorAxis)
+                .arg(minorSpan)
                 .arg(m_trace.initialDecisionParameter)
                 .arg(m_trace.sx)
                 .arg(m_trace.sy));
@@ -517,7 +527,7 @@ void LineDrawingWorkspace::populateTable()
             return item;
         };
 
-        m_stepTable->setItem(row, 0, makeItem(QString::number(step->stepIndex)));
+        m_stepTable->setItem(row, 0, makeItem(QString::number(step->stepIndex + 1)));
         m_stepTable->setItem(row, 1, makeItem(pixelText));
         m_stepTable->setItem(row, 2, makeItem(calcXText));
         m_stepTable->setItem(row, 3, makeItem(calcYText));
@@ -554,7 +564,7 @@ void LineDrawingWorkspace::applyStepToUi(int index)
         }
     }
 
-    m_stepValue->setText(tr("%1 (of %2)").arg(current->stepIndex).arg(m_trace.stepCount()));
+    m_stepValue->setText(tr("Step %1 / %2").arg(index + 1).arg(m_trace.stepCount()));
     m_pixelValue->setText(QStringLiteral("(%1, %2)").arg(current->pixel.x).arg(current->pixel.y));
     m_algorithmValue->setText(algorithmDisplayName(m_trace.algorithm));
 
@@ -614,42 +624,99 @@ QString LineDrawingWorkspace::movementDisplayName(LineMove movement) const
 
 QString LineDrawingWorkspace::buildStepExplanation(const LineStep& step) const
 {
+    const int displayStep = step.stepIndex + 1;
+
     if (m_trace.algorithm == LineAlgorithm::DDA) {
         const QString cx = QString::number(step.calculatedX.value_or(0.0), 'f', 3);
         const QString cy = QString::number(step.calculatedY.value_or(0.0), 'f', 3);
-        if (step.movement == LineMove::Start) {
-            return tr("Initial point (%1, %2) placed at exact start (%3, %4).")
+        if (m_trace.totalSteps == 0) {
+            return tr("Step %1 (degenerate k = 0): Start = End = (%2, %3), so steps = max(|dx|, |dy|) = 0 "
+                      "avoids division by zero; plotted single pixel (%2, %3).")
+                .arg(displayStep)
                 .arg(step.pixel.x)
-                .arg(step.pixel.y)
-                .arg(cx, cy);
+                .arg(step.pixel.y);
         }
-        return tr("Accumulated floating-point position (%1, %2) using increments (%3, %4), then rounded to pixel (%5, %6).")
-            .arg(cx, cy)
-            .arg(QString::number(m_trace.xIncrement, 'f', 3))
-            .arg(QString::number(m_trace.yIncrement, 'f', 3))
+        if (step.movement == LineMove::Start) {
+            return tr("Step %1 (k = 0): dx = %2, dy = %3, steps = max(|dx|, |dy|) = %4 so |xInc|, |yInc| <= 1 "
+                      "(prevents pixel gaps). Initialized exact (x0, y0) = (%5, %6) -> pixel (%7, %8); "
+                      "next x_{k+1} = x_k + xInc, y_{k+1} = y_k + yInc.")
+                .arg(displayStep)
+                .arg(m_trace.dx)
+                .arg(m_trace.dy)
+                .arg(m_trace.totalSteps)
+                .arg(cx, cy)
+                .arg(step.pixel.x)
+                .arg(step.pixel.y);
+        }
+
+        const LineStep* prev = m_trace.stepAt(step.stepIndex - 1);
+        const QString prevX = QString::number(prev && prev->calculatedX.has_value() ? *prev->calculatedX : 0.0, 'f', 3);
+        const QString prevY = QString::number(prev && prev->calculatedY.has_value() ? *prev->calculatedY : 0.0, 'f', 3);
+        return tr("Step %1 (k = %2): x_k = %3 + (%4) = %5, y_k = %6 + (%7) = %8; "
+                  "std::lround rounds unrounded coordinates to pixel (%9, %10).")
+            .arg(displayStep)
+            .arg(step.stepIndex)
+            .arg(prevX,
+                 QString::number(m_trace.xIncrement, 'f', 3),
+                 cx,
+                 prevY,
+                 QString::number(m_trace.yIncrement, 'f', 3),
+                 cy)
             .arg(step.pixel.x)
             .arg(step.pixel.y);
     }
 
+    const int majorSpan = m_trace.totalSteps;
+    const int minorSpan = m_trace.xMajor ? m_trace.dy : m_trace.dx;
+    const QString majorName = m_trace.xMajor ? tr("X-major") : tr("Y-major");
+
     if (step.movement == LineMove::Start) {
-        return tr("Initial point (%1, %2) plotted with starting decision parameter P = %3.")
+        if (majorSpan == 0) {
+            return tr("Step %1 (degenerate): Start = End = (%2, %3), so major = max(|dx|, |dy|) = 0 "
+                      "and no iterative steps are required.")
+                .arg(displayStep)
+                .arg(step.pixel.x)
+                .arg(step.pixel.y);
+        }
+        return tr("Step %1: Generalized %2 Bresenham uses integer p0 = 2*minor - major = 2(%3) - %4 = %5 "
+                  "(eliminates floating-point math by scaling error by 2*major). Start pixel: (%6, %7).")
+            .arg(displayStep)
+            .arg(majorName)
+            .arg(minorSpan)
+            .arg(majorSpan)
+            .arg(step.decisionParameter.value_or(0))
             .arg(step.pixel.x)
-            .arg(step.pixel.y)
-            .arg(step.decisionParameter.value_or(0));
+            .arg(step.pixel.y);
     }
 
     const std::int64_t pBefore = step.decisionParameterBeforeMove.value_or(0);
     const std::int64_t pAfter = step.decisionParameter.value_or(0);
     const QString moveName = movementDisplayName(step.movement);
-    const QString branchRule = (pBefore < 0)
-        ? tr("P < 0 (kept minor axis)")
-        : tr("P >= 0 (stepped minor axis)");
+    const std::int64_t twoMinor = 2LL * minorSpan;
+    const std::int64_t twoDiff = 2LL * minorSpan - 2LL * majorSpan;
 
-    return tr("Evaluated prior P = %1 (%2): moved %3 to (%4, %5), updated P to %6.")
+    if (pBefore < 0) {
+        return tr("Step %1 (%2): Prior integer p = %3 < 0 -> move %4 along major axis only (minor fixed) "
+                  "to (%5, %6); updated p = p + 2*minor = %3 + %7 = %8.")
+            .arg(displayStep)
+            .arg(majorName)
+            .arg(pBefore)
+            .arg(moveName)
+            .arg(step.pixel.x)
+            .arg(step.pixel.y)
+            .arg(twoMinor)
+            .arg(pAfter);
+    }
+
+    return tr("Step %1 (%2): Prior integer p = %3 >= 0 -> move %4 (step both major and minor axes) "
+              "to (%5, %6); updated p = p + 2*minor - 2*major = %3 + (%7) = %8.")
+        .arg(displayStep)
+        .arg(majorName)
         .arg(pBefore)
-        .arg(branchRule, moveName)
+        .arg(moveName)
         .arg(step.pixel.x)
         .arg(step.pixel.y)
+        .arg(twoDiff)
         .arg(pAfter);
 }
 

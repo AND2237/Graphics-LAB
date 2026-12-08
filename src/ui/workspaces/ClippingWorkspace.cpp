@@ -11,7 +11,9 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QLabel>
+#include <QModelIndex>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -210,9 +212,9 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
     windowLayout->setContentsMargins(10, 8, 10, 8);
     windowLayout->setSpacing(5);
 
-    auto* windowHeading = new QLabel(tr("Clipping Window"), windowCard);
-    windowHeading->setObjectName(QStringLiteral("panelHeading"));
-    windowLayout->addWidget(windowHeading);
+    m_windowHeadingLabel = new QLabel(tr("Clipping Window"), windowCard);
+    m_windowHeadingLabel->setObjectName(QStringLiteral("panelHeading"));
+    windowLayout->addWidget(m_windowHeadingLabel);
 
     auto* winGrid = new QGridLayout();
     winGrid->setHorizontalSpacing(6);
@@ -656,14 +658,22 @@ ClippingWorkspace::ClippingWorkspace(QWidget* parent)
             this, &ClippingWorkspace::runClipping);
     connect(m_playbackBar, &PlaybackBar::stepChanged,
             this, &ClippingWorkspace::onPlaybackStepChanged);
-    connect(m_stepTable, &QTableWidget::cellClicked, this, [this](int row, int) {
-        if (!m_traceValid) {
+    if (QItemSelectionModel* selectionModel = m_stepTable->selectionModel()) {
+        connect(selectionModel, &QItemSelectionModel::currentRowChanged, this,
+                [this](const QModelIndex& current, const QModelIndex&) {
+                    if (current.isValid()) {
+                        selectStepFromTableRow(current.row());
+                    }
+                });
+    }
+    connect(m_stepTable, &QTableWidget::itemSelectionChanged, this, [this]() {
+        const QItemSelectionModel* selectionModel = m_stepTable->selectionModel();
+        if (!selectionModel) {
             return;
         }
-        if (m_mode == Mode::Line || m_mode == Mode::Polygon || m_mode == Mode::WindowToViewport) {
-            if (row >= 0 && row < m_playbackBar->stepCount()) {
-                m_playbackBar->setCurrentStep(row);
-            }
+        const QModelIndexList selectedRows = selectionModel->selectedRows();
+        if (!selectedRows.isEmpty()) {
+            selectStepFromTableRow(selectedRows.first().row());
         }
     });
 
@@ -788,6 +798,10 @@ void ClippingWorkspace::onModeChanged(int index)
     m_detailHeadingLabel->setVisible(showDetails);
     m_detailTable->setVisible(showDetails);
 
+    if (m_windowHeadingLabel) {
+        m_windowHeadingLabel->setText(
+            m_mode == Mode::WindowToViewport ? tr("World Window") : tr("Clipping Window"));
+    }
     m_runBtn->setText(m_mode == Mode::WindowToViewport ? tr("Run Mapping") : tr("Run Clipping"));
 
     syncExampleCombosWithWindow();
@@ -1119,7 +1133,11 @@ void ClippingWorkspace::invalidateTrace()
     m_traceValid = false;
     m_playbackBar->pause();
     m_playbackBar->setStepCount(0);
-    m_stepTable->setRowCount(0);
+    {
+        const QSignalBlocker tableBlocker(m_stepTable);
+        const QSignalBlocker selBlocker(m_stepTable->selectionModel());
+        m_stepTable->setRowCount(0);
+    }
     m_detailTable->setRowCount(0);
     updateCanvasIdlePreview();
 }
@@ -1269,6 +1287,41 @@ void ClippingWorkspace::onPlaybackStepChanged(int index)
     applyStepToUi(index);
 }
 
+void ClippingWorkspace::selectStepFromTableRow(int row)
+{
+    if (!m_traceValid || row < 0 || row >= m_playbackBar->stepCount()) {
+        return;
+    }
+    if (m_mode != Mode::Line && m_mode != Mode::Polygon && m_mode != Mode::WindowToViewport) {
+        return;
+    }
+    if (row == m_playbackBar->currentStep()) {
+        return;
+    }
+    m_playbackBar->setCurrentStep(row);
+}
+
+void ClippingWorkspace::syncStepTableSelection(int row)
+{
+    if (row < 0 || row >= m_stepTable->rowCount()) {
+        return;
+    }
+
+    const QSignalBlocker tableBlocker(m_stepTable);
+    const QSignalBlocker selBlocker(m_stepTable->selectionModel());
+    const int colCount = m_stepTable->columnCount();
+    const int col = (colCount > 0) ? std::clamp(m_stepTable->currentColumn(), 0, colCount - 1) : 0;
+
+    if (m_stepTable->currentRow() != row ||
+        (m_stepTable->selectionModel() && !m_stepTable->selectionModel()->isRowSelected(row))) {
+        m_stepTable->setCurrentCell(row, col, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    }
+
+    if (QTableWidgetItem* item = m_stepTable->item(row, 0)) {
+        m_stepTable->scrollToItem(item);
+    }
+}
+
 void ClippingWorkspace::applyStepToUi(int index)
 {
     m_canvas->clearClippingOverlays();
@@ -1297,9 +1350,19 @@ void ClippingWorkspace::applyStepToUi(int index)
                      m_pointTrace.yInside ? tr("True") : tr("False")));
         m_explanationLabel->setText(
             m_pointTrace.accepted
-                ? tr("Both xmin <= x <= xmax and ymin <= y <= ymax hold (inclusive boundary), so P is kept.")
-                : tr("At least one coordinate falls outside the clipping rectangle, so P is clipped away."));
+                ? tr("X ∧ Y is True: x = %1 in [%2, %3] AND y = %4 in [%5, %6] (inclusive boundaries), so P is accepted.")
+                      .arg(formatNum(m_pointTrace.point.x),
+                           formatNum(m_pointTrace.window.xmin),
+                           formatNum(m_pointTrace.window.xmax),
+                           formatNum(m_pointTrace.point.y),
+                           formatNum(m_pointTrace.window.ymin),
+                           formatNum(m_pointTrace.window.ymax))
+                : tr("X ∧ Y is False (%1%2): both xmin <= x <= xmax and ymin <= y <= ymax must hold, so P is rejected.")
+                      .arg(m_pointTrace.xInside ? tr("X inside") : tr("X outside"),
+                           m_pointTrace.yInside ? tr(", Y inside") : tr(", Y outside")));
         if (m_stepTable->rowCount() > 0) {
+            const QSignalBlocker tableBlocker(m_stepTable);
+            const QSignalBlocker selBlocker(m_stepTable->selectionModel());
             m_stepTable->selectRow(m_stepTable->rowCount() - 1);
         }
         return;
@@ -1336,6 +1399,8 @@ void ClippingWorkspace::applyStepToUi(int index)
         }
 
         if (m_lineTrace.algorithm == ClipAlgorithm::CohenSutherland) {
+            const int displayStep = step->stepIndex + 1;
+            const LineClipStep* prevStep = m_lineTrace.stepAt(index - 1);
             m_infoPrimaryLabel->setText(
                 tr("Outcodes: C1=%1  C2=%2  |  Edge: %3")
                     .arg(formatOutcode(step->outcode1),
@@ -1350,30 +1415,99 @@ void ClippingWorkspace::applyStepToUi(int index)
             switch (step->decision) {
             case ClipDecision::Initial:
                 m_explanationLabel->setText(
-                    tr("Step 0: Original segment before clipping. Outcodes encode Top/Bottom/Right/Left bits."));
+                    tr("Step %1 (Init): P1=(%2, %3) has outcode C1=%4 and P2=(%5, %6) has C2=%7 "
+                       "(4-bit Top Bottom Right Left relative to clipping window).")
+                        .arg(displayStep)
+                        .arg(formatNum(step->p1.x),
+                             formatNum(step->p1.y),
+                             formatOutcode(step->outcode1),
+                             formatNum(step->p2.x),
+                             formatNum(step->p2.y),
+                             formatOutcode(step->outcode2)));
                 break;
-            case ClipDecision::ClipEdge:
-                m_explanationLabel->setText(
-                    tr("Step %1: Clipped against %2 boundary to intersection (%3, %4) and updated outcodes.")
-                        .arg(step->stepIndex)
-                        .arg(formatBoundaryName(step->activeBoundary))
-                        .arg(formatNum(step->intersection ? step->intersection->x : 0.0),
-                             formatNum(step->intersection ? step->intersection->y : 0.0)));
+            case ClipDecision::ClipEdge: {
+                const bool replacedP1 = prevStep ? (prevStep->outcode1 != 0) : false;
+                const QString axisEq = (step->activeBoundary == ClipBoundary::Left ||
+                                        step->activeBoundary == ClipBoundary::Right)
+                    ? QStringLiteral("x = %1").arg(formatNum(
+                          step->activeBoundary == ClipBoundary::Left
+                              ? m_lineTrace.window.xmin
+                              : m_lineTrace.window.xmax))
+                    : QStringLiteral("y = %1").arg(formatNum(
+                          step->activeBoundary == ClipBoundary::Bottom
+                              ? m_lineTrace.window.ymin
+                              : m_lineTrace.window.ymax));
+                const Point2d interPt = step->intersection.value_or(replacedP1 ? step->p1 : step->p2);
+                if (replacedP1) {
+                    m_explanationLabel->setText(
+                        tr("Step %1: Prior C1=%2 != 0000 -> replaced endpoint P1 from (%3, %4) on %5 "
+                           "boundary (%6) with intersection (%7, %8); updated C1=%9 (P2 kept at (%10, %11), C2=%12).")
+                            .arg(displayStep)
+                            .arg(formatOutcode(prevStep->outcode1),
+                                 formatNum(prevStep->p1.x),
+                                 formatNum(prevStep->p1.y),
+                                 formatBoundaryName(step->activeBoundary),
+                                 axisEq,
+                                 formatNum(interPt.x),
+                                 formatNum(interPt.y),
+                                 formatOutcode(step->outcode1),
+                                 formatNum(step->p2.x),
+                                 formatNum(step->p2.y),
+                                 formatOutcode(step->outcode2)));
+                } else {
+                    const QString oldC2 = prevStep ? formatOutcode(prevStep->outcode2) : formatOutcode(step->outcode2);
+                    const QString oldP2X = formatNum(prevStep ? prevStep->p2.x : step->p2.x);
+                    const QString oldP2Y = formatNum(prevStep ? prevStep->p2.y : step->p2.y);
+                    m_explanationLabel->setText(
+                        tr("Step %1: C1=0000 and prior C2=%2 != 0000 -> replaced endpoint P2 from (%3, %4) "
+                           "on %5 boundary (%6) with intersection (%7, %8); updated C2=%9 (P1 kept at (%10, %11), C1=%12).")
+                            .arg(displayStep)
+                            .arg(oldC2,
+                                 oldP2X,
+                                 oldP2Y,
+                                 formatBoundaryName(step->activeBoundary),
+                                 axisEq,
+                                 formatNum(interPt.x),
+                                 formatNum(interPt.y),
+                                 formatOutcode(step->outcode2),
+                                 formatNum(step->p1.x),
+                                 formatNum(step->p1.y),
+                                 formatOutcode(step->outcode1)));
+                }
                 break;
+            }
             case ClipDecision::TrivialAccept:
                 m_explanationLabel->setText(
-                    tr("Step %1: (C1 | C2) == 0 -> Trivial Accept! Segment lies completely inside the window.")
-                        .arg(step->stepIndex));
+                    tr("Step %1: (C1 | C2) == 0 (C1=%2, C2=%3) -> Trivial Accept! Segment (%4, %5) -> (%6, %7) "
+                       "lies completely inside the window.")
+                        .arg(displayStep)
+                        .arg(formatOutcode(step->outcode1),
+                             formatOutcode(step->outcode2),
+                             formatNum(step->p1.x),
+                             formatNum(step->p1.y),
+                             formatNum(step->p2.x),
+                             formatNum(step->p2.y)));
                 break;
             case ClipDecision::TrivialReject:
                 m_explanationLabel->setText(
-                    tr("Step %1: (C1 & C2) != 0 -> Trivial Reject! Both endpoints lie outside the same window edge.")
-                        .arg(step->stepIndex));
+                    tr("Step %1: (C1 & C2) != 0 (C1=%2, C2=%3) -> Trivial Reject! Both P1=(%4, %5) and "
+                       "P2=(%6, %7) lie outside a common boundary.")
+                        .arg(displayStep)
+                        .arg(formatOutcode(step->outcode1),
+                             formatOutcode(step->outcode2),
+                             formatNum(step->p1.x),
+                             formatNum(step->p1.y),
+                             formatNum(step->p2.x),
+                             formatNum(step->p2.y)));
                 break;
             default:
                 break;
             }
         } else {
+            const int displayStep = step->stepIndex + 1;
+            const LineClipStep* prevStep = m_lineTrace.stepAt(index - 1);
+            const QString prevEnter = formatNum(prevStep ? prevStep->tEnter : 0.0);
+            const QString prevLeave = formatNum(prevStep ? prevStep->tLeave : 1.0);
             const QString rText = step->r.has_value() ? formatNum(*step->r) : tr("N/A");
             m_infoPrimaryLabel->setText(
                 tr("Edge: %1  |  p=%2, q=%3, r=%4")
@@ -1387,56 +1521,108 @@ void ClippingWorkspace::applyStepToUi(int index)
             switch (step->decision) {
             case ClipDecision::Initial:
                 m_explanationLabel->setText(
-                    tr("Step 0: Parametric line P(t) = P1 + t*(P2 - P1) starts with [tEnter, tLeave] = [0, 1]."));
+                    tr("Step %1: P(t) = P1 + t*(P2 - P1) starts with [tEnter, tLeave] = [0, 1]. "
+                       "Evaluates t*p <= q for Left (-dx, x1-xmin), Right (dx, xmax-x1), Bottom (-dy, y1-ymin), Top (dy, ymax-y1).")
+                        .arg(displayStep));
                 break;
             case ClipDecision::KeepParallel:
                 m_explanationLabel->setText(
-                    tr("Step %1 (%2): p = 0 (parallel) and q = %3 >= 0, so constraint is satisfied.")
-                        .arg(step->stepIndex)
-                        .arg(formatBoundaryName(step->activeBoundary), formatNum(step->q)));
-                break;
-            case ClipDecision::UpdateEnter:
-                m_explanationLabel->setText(
-                    tr("Step %1 (%2): p < 0 (entering edge), tEnter = max(tEnter, %3) = %4.")
-                        .arg(step->stepIndex)
-                        .arg(formatBoundaryName(step->activeBoundary), rText, formatNum(step->tEnter)));
-                break;
-            case ClipDecision::UpdateLeave:
-                m_explanationLabel->setText(
-                    tr("Step %1 (%2): p > 0 (leaving edge), tLeave = min(tLeave, %3) = %4.")
-                        .arg(step->stepIndex)
-                        .arg(formatBoundaryName(step->activeBoundary), rText, formatNum(step->tLeave)));
-                break;
-            case ClipDecision::KeepConstraint:
-                m_explanationLabel->setText(
-                    tr("Step %1 (%2): r = %3 does not tighten [%4, %5], so parameter remains unchanged.")
-                        .arg(step->stepIndex)
+                    tr("Step %1 (%2 boundary): p = 0 (parallel to boundary) and q = %3 >= 0 (segment is not outside), "
+                       "so this boundary adds no restriction; [tEnter, tLeave] stays [%4, %5].")
+                        .arg(displayStep)
                         .arg(formatBoundaryName(step->activeBoundary),
-                             rText,
+                             formatNum(step->q),
                              formatNum(step->tEnter),
                              formatNum(step->tLeave)));
                 break;
-            case ClipDecision::RejectConstraint:
+            case ClipDecision::UpdateEnter:
                 m_explanationLabel->setText(
-                    tr("Step %1 (%2): Constraint violated (p=0 & q<0 or tEnter > tLeave) -> Rejected.")
-                        .arg(step->stepIndex)
-                        .arg(formatBoundaryName(step->activeBoundary)));
+                    tr("Step %1 (%2 boundary): p = %3 < 0 (entering constraint), r = q/p = %4 > tEnter_prev (%5). "
+                       "Updated tEnter = max(%5, %4) = %6; interval is now [%6, %7].")
+                        .arg(displayStep)
+                        .arg(formatBoundaryName(step->activeBoundary),
+                             formatNum(step->p),
+                             rText,
+                             prevEnter,
+                             formatNum(step->tEnter),
+                             formatNum(step->tLeave)));
+                break;
+            case ClipDecision::UpdateLeave:
+                m_explanationLabel->setText(
+                    tr("Step %1 (%2 boundary): p = %3 > 0 (leaving constraint), r = q/p = %4 < tLeave_prev (%5). "
+                       "Updated tLeave = min(%5, %4) = %6; interval is now [%7, %6].")
+                        .arg(displayStep)
+                        .arg(formatBoundaryName(step->activeBoundary),
+                             formatNum(step->p),
+                             rText,
+                             prevLeave,
+                             formatNum(step->tLeave),
+                             formatNum(step->tEnter)));
+                break;
+            case ClipDecision::KeepConstraint:
+                if (step->p < 0.0) {
+                    m_explanationLabel->setText(
+                        tr("Step %1 (%2 boundary): p = %3 < 0 (entering constraint), r = q/p = %4 <= tEnter (%5). "
+                           "tEnter is not tightened; [tEnter, tLeave] stays [%5, %6].")
+                            .arg(displayStep)
+                            .arg(formatBoundaryName(step->activeBoundary),
+                                 formatNum(step->p),
+                                 rText,
+                                 formatNum(step->tEnter),
+                                 formatNum(step->tLeave)));
+                } else {
+                    m_explanationLabel->setText(
+                        tr("Step %1 (%2 boundary): p = %3 > 0 (leaving constraint), r = q/p = %4 >= tLeave (%6). "
+                           "tLeave is not tightened; [tEnter, tLeave] stays [%5, %6].")
+                            .arg(displayStep)
+                            .arg(formatBoundaryName(step->activeBoundary),
+                                 formatNum(step->p),
+                                 rText,
+                                 formatNum(step->tEnter),
+                                 formatNum(step->tLeave)));
+                }
+                break;
+            case ClipDecision::RejectConstraint:
+                if (step->p == 0.0) {
+                    m_explanationLabel->setText(
+                        tr("Step %1 (%2 boundary): p = 0 (parallel to boundary) and q = %3 < 0 (strictly outside) "
+                           "-> Rejected immediately (no intersection possible).")
+                            .arg(displayStep)
+                            .arg(formatBoundaryName(step->activeBoundary), formatNum(step->q)));
+                } else {
+                    const QString updateDesc = (step->p < 0.0)
+                        ? tr("p = %1 < 0 (entering), r = q/p = %2 raises tEnter to %3")
+                              .arg(formatNum(step->p), rText, formatNum(step->tEnter))
+                        : tr("p = %1 > 0 (leaving), r = q/p = %2 lowers tLeave to %3")
+                              .arg(formatNum(step->p), rText, formatNum(step->tLeave));
+                    m_explanationLabel->setText(
+                        tr("Step %1 (%2 boundary): %3, resulting in tEnter (%4) > tLeave (%5) "
+                           "-> Rejected (entering parameter exceeds leaving parameter).")
+                            .arg(displayStep)
+                            .arg(formatBoundaryName(step->activeBoundary),
+                                 updateDesc,
+                                 formatNum(step->tEnter),
+                                 formatNum(step->tLeave)));
+                }
                 break;
             case ClipDecision::TrivialAccept:
                 m_explanationLabel->setText(
-                    tr("Step %1: tEnter <= tLeave -> Accepted! Clipped endpoints evaluated at [%2, %3].")
-                        .arg(step->stepIndex)
-                        .arg(formatNum(step->tEnter), formatNum(step->tLeave)));
+                    tr("Step %1: All constraints satisfied with tEnter (%2) <= tLeave (%3) -> Accepted! "
+                       "Evaluated P(tEnter) = (%4, %5) and P(tLeave) = (%6, %7).")
+                        .arg(displayStep)
+                        .arg(formatNum(step->tEnter),
+                             formatNum(step->tLeave),
+                             formatNum(step->p1.x),
+                             formatNum(step->p1.y),
+                             formatNum(step->p2.x),
+                             formatNum(step->p2.y)));
                 break;
             default:
                 break;
             }
         }
 
-        if (index >= 0 && index < m_stepTable->rowCount()) {
-            m_stepTable->selectRow(index);
-            m_stepTable->scrollToItem(m_stepTable->item(index, 0));
-        }
+        syncStepTableSelection(index);
         return;
     }
 
@@ -1464,23 +1650,28 @@ void ClippingWorkspace::applyStepToUi(int index)
                 .arg(formatBoundaryName(step->boundary))
                 .arg(static_cast<int>(step->inputPolygon.size()))
                 .arg(static_cast<int>(step->outputPolygon.size())));
+        const int displayStep = step->stepIndex + 1;
+        const QString axisVar = (step->boundary == ClipBoundary::Left || step->boundary == ClipBoundary::Right)
+            ? QStringLiteral("x")
+            : QStringLiteral("y");
         m_infoSecondaryLabel->setText(
             step->boundary == ClipBoundary::None
                 ? tr("Initial polygon before boundary passes.")
                 : tr("Boundary equation: %1 = %2")
-                      .arg(step->boundary == ClipBoundary::Left || step->boundary == ClipBoundary::Right
-                               ? QStringLiteral("x")
-                               : QStringLiteral("y"),
-                           formatNum(step->boundaryValue)));
+                      .arg(axisVar, formatNum(step->boundaryValue)));
 
         if (step->boundary == ClipBoundary::None) {
             m_explanationLabel->setText(
-                tr("Step 0: Original polygon. Sutherland-Hodgman clips sequentially against Left, Right, Bottom, Top."));
+                tr("Step %1: Original polygon (%2 vertices). Sutherland-Hodgman clips sequentially against Left, Right, Bottom, Top.")
+                    .arg(displayStep)
+                    .arg(static_cast<int>(step->inputPolygon.size())));
         } else {
             m_explanationLabel->setText(
-                tr("Step %1 (%2 = %3): Evaluated %4 edges -> emitted %5 vertices.")
-                    .arg(step->stepIndex)
+                tr("Step %1 — %2 boundary (%3 = %4): Tested %5 edge(s) (In->In keeps E, In->Out emits I, "
+                   "Out->In emits I & E, Out->Out drops) -> %6 output vertex/vertices.")
+                    .arg(displayStep)
                     .arg(formatBoundaryName(step->boundary),
+                         axisVar,
                          formatNum(step->boundaryValue))
                     .arg(static_cast<int>(step->edgeSteps.size()))
                     .arg(static_cast<int>(step->outputPolygon.size())));
@@ -1488,10 +1679,7 @@ void ClippingWorkspace::applyStepToUi(int index)
 
         populatePolygonEdgeDetailTable(*step);
 
-        if (index >= 0 && index < m_stepTable->rowCount()) {
-            m_stepTable->selectRow(index);
-            m_stepTable->scrollToItem(m_stepTable->item(index, 0));
-        }
+        syncStepTableSelection(index);
         return;
     }
 
@@ -1532,12 +1720,26 @@ void ClippingWorkspace::applyStepToUi(int index)
         tr("xv = sx*xw + tx,   yv = sy*yw + ty"));
     m_explanationLabel->setText(
         index == 0
-            ? tr("Step 0: Original geometry inside Window [xmin..xmax] x [ymin..ymax].")
-            : tr("Step 1: Mapped geometry inside Viewport using 3x3 affine normalization matrix."));
+            ? tr("Step 1: World Window [%1, %2] x [%3, %4]. Scale ratios sx = (xv_max-xv_min)/(xw_max-xw_min) = %5 "
+                 "and sy = (yv_max-yv_min)/(yw_max-yw_min) = %6 preserve relative normalized positions.")
+                  .arg(formatNum(m_wvTrace.window.xmin),
+                       formatNum(m_wvTrace.window.xmax),
+                       formatNum(m_wvTrace.window.ymin),
+                       formatNum(m_wvTrace.window.ymax),
+                       formatNum(m_wvTrace.sx),
+                       formatNum(m_wvTrace.sy))
+            : tr("Step 2: Viewport [%1, %2] x [%3, %4] using sx = %5, sy = %6, "
+                 "tx = xv_min - sx*xw_min = %7, ty = yv_min - sy*yw_min = %8, mapping xv = sx*xw + tx, yv = sy*yw + ty.")
+                  .arg(formatNum(m_wvTrace.viewport.xmin),
+                       formatNum(m_wvTrace.viewport.xmax),
+                       formatNum(m_wvTrace.viewport.ymin),
+                       formatNum(m_wvTrace.viewport.ymax),
+                       formatNum(m_wvTrace.sx),
+                       formatNum(m_wvTrace.sy),
+                       formatNum(m_wvTrace.tx),
+                       formatNum(m_wvTrace.ty)));
 
-    if (index >= 0 && index < m_stepTable->rowCount()) {
-        m_stepTable->selectRow(index);
-    }
+    syncStepTableSelection(index);
 }
 
 void ClippingWorkspace::updateMatrixGrid(const Matrix3x3& matrix)
@@ -1554,6 +1756,7 @@ void ClippingWorkspace::updateMatrixGrid(const Matrix3x3& matrix)
 void ClippingWorkspace::populatePointStepTable()
 {
     const QSignalBlocker blocker(m_stepTable);
+    const QSignalBlocker selBlocker(m_stepTable->selectionModel());
     m_stepTable->clear();
     m_stepTable->setColumnCount(3);
     m_stepTable->setHorizontalHeaderLabels({tr("Check"), tr("Condition"), tr("Status")});
@@ -1579,13 +1782,14 @@ void ClippingWorkspace::populatePointStepTable()
     m_stepTable->setItem(1, 2, new QTableWidgetItem(m_pointTrace.yInside ? tr("Inside") : tr("Outside")));
 
     m_stepTable->setItem(2, 0, new QTableWidgetItem(tr("Final")));
-    m_stepTable->setItem(2, 1, new QTableWidgetItem(tr("X && Y")));
+    m_stepTable->setItem(2, 1, new QTableWidgetItem(tr("X ∧ Y")));
     m_stepTable->setItem(2, 2, new QTableWidgetItem(m_pointTrace.accepted ? tr("Accept") : tr("Reject")));
 }
 
 void ClippingWorkspace::populateLineStepTable()
 {
     const QSignalBlocker blocker(m_stepTable);
+    const QSignalBlocker selBlocker(m_stepTable->selectionModel());
     m_stepTable->clear();
 
     if (m_lineTrace.algorithm == ClipAlgorithm::CohenSutherland) {
@@ -1603,7 +1807,7 @@ void ClippingWorkspace::populateLineStepTable()
         m_stepTable->setRowCount(m_lineTrace.stepCount());
         for (int r = 0; r < m_lineTrace.stepCount(); ++r) {
             const LineClipStep& s = m_lineTrace.steps[static_cast<std::size_t>(r)];
-            m_stepTable->setItem(r, 0, new QTableWidgetItem(QString::number(s.stepIndex)));
+            m_stepTable->setItem(r, 0, new QTableWidgetItem(QString::number(s.stepIndex + 1)));
             m_stepTable->setItem(r, 1, new QTableWidgetItem(formatBoundaryName(s.activeBoundary)));
             m_stepTable->setItem(r, 2, new QTableWidgetItem(formatDecisionName(s.decision)));
             m_stepTable->setItem(r, 3, new QTableWidgetItem(formatOutcode(s.outcode1)));
@@ -1630,7 +1834,7 @@ void ClippingWorkspace::populateLineStepTable()
         m_stepTable->setRowCount(m_lineTrace.stepCount());
         for (int r = 0; r < m_lineTrace.stepCount(); ++r) {
             const LineClipStep& s = m_lineTrace.steps[static_cast<std::size_t>(r)];
-            m_stepTable->setItem(r, 0, new QTableWidgetItem(QString::number(s.stepIndex)));
+            m_stepTable->setItem(r, 0, new QTableWidgetItem(QString::number(s.stepIndex + 1)));
             m_stepTable->setItem(r, 1, new QTableWidgetItem(formatBoundaryName(s.activeBoundary)));
             m_stepTable->setItem(r, 2, new QTableWidgetItem(
                 s.activeBoundary == ClipBoundary::None ? QStringLiteral("-") : formatNum(s.p)));
@@ -1648,6 +1852,7 @@ void ClippingWorkspace::populateLineStepTable()
 void ClippingWorkspace::populatePolygonStepTable()
 {
     const QSignalBlocker blocker(m_stepTable);
+    const QSignalBlocker selBlocker(m_stepTable->selectionModel());
     m_stepTable->clear();
     m_stepTable->setColumnCount(4);
     m_stepTable->setHorizontalHeaderLabels({tr("#"), tr("Boundary"), tr("In"), tr("Out")});
@@ -1659,7 +1864,7 @@ void ClippingWorkspace::populatePolygonStepTable()
     m_stepTable->setRowCount(m_polygonTrace.stepCount());
     for (int r = 0; r < m_polygonTrace.stepCount(); ++r) {
         const PolygonClipStep& s = m_polygonTrace.steps[static_cast<std::size_t>(r)];
-        m_stepTable->setItem(r, 0, new QTableWidgetItem(QString::number(s.stepIndex)));
+        m_stepTable->setItem(r, 0, new QTableWidgetItem(QString::number(s.stepIndex + 1)));
         m_stepTable->setItem(r, 1, new QTableWidgetItem(formatBoundaryName(s.boundary)));
         m_stepTable->setItem(r, 2, new QTableWidgetItem(QString::number(s.inputPolygon.size())));
         m_stepTable->setItem(r, 3, new QTableWidgetItem(QString::number(s.outputPolygon.size())));
@@ -1699,6 +1904,7 @@ void ClippingWorkspace::populateWindowViewportTables()
 {
     {
         const QSignalBlocker blocker(m_stepTable);
+        const QSignalBlocker selBlocker(m_stepTable->selectionModel());
         m_stepTable->clear();
         m_stepTable->setColumnCount(3);
         m_stepTable->setHorizontalHeaderLabels({tr("Step"), tr("Stage"), tr("Parameters")});
@@ -1707,14 +1913,14 @@ void ClippingWorkspace::populateWindowViewportTables()
         m_stepTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
 
         m_stepTable->setRowCount(2);
-        m_stepTable->setItem(0, 0, new QTableWidgetItem(QStringLiteral("0")));
+        m_stepTable->setItem(0, 0, new QTableWidgetItem(QStringLiteral("1")));
         m_stepTable->setItem(0, 1, new QTableWidgetItem(tr("Window")));
         m_stepTable->setItem(0, 2, new QTableWidgetItem(
             QStringLiteral("[%1,%2]x[%3,%4]")
                 .arg(formatNum(m_wvTrace.window.xmin), formatNum(m_wvTrace.window.xmax),
                      formatNum(m_wvTrace.window.ymin), formatNum(m_wvTrace.window.ymax))));
 
-        m_stepTable->setItem(1, 0, new QTableWidgetItem(QStringLiteral("1")));
+        m_stepTable->setItem(1, 0, new QTableWidgetItem(QStringLiteral("2")));
         m_stepTable->setItem(1, 1, new QTableWidgetItem(tr("Viewport")));
         m_stepTable->setItem(1, 2, new QTableWidgetItem(
             QStringLiteral("sx=%1, sy=%2, tx=%3, ty=%4")

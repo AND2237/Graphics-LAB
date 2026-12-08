@@ -1081,10 +1081,15 @@ void TransformWorkspace::runSequence()
             tr("Original polygon loaded (%1 vertices). Add operations and click Run Sequence.")
                 .arg(m_trace.originalPolygon.size()));
     } else {
+        QStringList matrixChain;
+        for (int i = static_cast<int>(m_operations.size()); i >= 1; --i) {
+            matrixChain << QStringLiteral("M%1").arg(i);
+        }
         m_summaryLabel->setText(
-            tr("Executed %1 transformation(s) on %2-vertex polygon using column vectors P' = M * P.")
+            tr("Executed %1 transformation(s) on %2 vertices: v' = M_total * v where M_total = %3 (rightmost acts first).")
                 .arg(m_operations.size())
-                .arg(m_trace.originalPolygon.size()));
+                .arg(m_trace.originalPolygon.size())
+                .arg(matrixChain.join(QStringLiteral(" * "))));
     }
 
     m_playbackBar->setStepCount(m_trace.stepCount());
@@ -1141,7 +1146,7 @@ void TransformWorkspace::applyStepToUi(int index)
     m_canvas->setOriginalPolygon(m_trace.originalPolygon);
     m_canvas->setTransformedPolygon(step->verticesAfter);
 
-    m_stepValue->setText(tr("%1 (of %2)").arg(step->stepIndex).arg(m_trace.stepCount()));
+    m_stepValue->setText(tr("Step %1 / %2").arg(index + 1).arg(m_trace.stepCount()));
     if (step->operation.has_value()) {
         m_opValue->setText(formatOperationLabel(step->operationIndex + 1, *step->operation));
     } else {
@@ -1239,35 +1244,76 @@ QString TransformWorkspace::formatOperationLabel(int orderNumber, const Transfor
 
 QString TransformWorkspace::buildStepExplanation(const TransformStep& step) const
 {
+    const int displayStep = step.stepIndex + 1;
+
     if (!step.operation.has_value()) {
-        return tr("Step 0 shows the unmodified original polygon before applying any queued matrix (M = I).");
+        return tr("Step %1 (initial state): unmodified original polygon before applying queued matrices (M_total = I, v' = I * v).")
+            .arg(displayStep);
     }
 
+    const int opNum = step.operationIndex + 1;
     const TransformOperation& op = *step.operation;
     switch (op.type) {
     case TransformType::Translation:
-        return tr("Applied T(%1, %2) to column vectors P = [x, y, 1]^T; rightmost operation in M_total acts first.")
+        return tr("Step %1: Applied M%2 = T(%3, %4) to column vectors v = [x, y, 1]^T; "
+                  "M_total = M%2 * M_prev (rightmost matrix in M_total acts first on v).")
+            .arg(displayStep)
+            .arg(opNum)
             .arg(formatMatrixNumber(op.tx), formatMatrixNumber(op.ty));
     case TransformType::Scaling:
-        return tr("Applied origin scaling S(%1, %2); composite updated via M_total = M_k * M_prev.")
+        return tr("Step %1: Applied origin scaling M%2 = S(%3, %4) (x' = %3*x, y' = %4*y); "
+                  "M_total = M%2 * M_prev (rightmost matrix acts first).")
+            .arg(displayStep)
+            .arg(opNum)
             .arg(formatMatrixNumber(op.sx), formatMatrixNumber(op.sy));
     case TransformType::Rotation:
         if (op.pivot.x == 0.0 && op.pivot.y == 0.0) {
-            return tr("Applied counter-clockwise rotation R(%1°) about origin; M_total = M_k * M_prev.")
+            return tr("Step %1: Applied counter-clockwise origin rotation M%2 = R(%3°); "
+                      "M_total = M%2 * M_prev (rightmost matrix acts first).")
+                .arg(displayStep)
+                .arg(opNum)
                 .arg(formatMatrixNumber(op.angleDegrees));
         }
-        return tr("Applied pivot rotation M_k = T(%1, %2) * R(%3°) * T(%4, %5), keeping pivot fixed.")
+        return tr("Step %1: Applied pivot rotation M%2 = T(%3, %4) * R(%5°) * T(%6, %7): "
+                  "T(%6, %7) shifts pivot to origin, R(%5°) rotates about origin, and T(%3, %4) restores pivot; "
+                  "M_total = M%2 * M_prev.")
+            .arg(displayStep)
+            .arg(opNum)
             .arg(formatMatrixNumber(op.pivot.x),
                  formatMatrixNumber(op.pivot.y),
                  formatMatrixNumber(op.angleDegrees),
                  formatMatrixNumber(-op.pivot.x),
                  formatMatrixNumber(-op.pivot.y));
-    case TransformType::Reflection:
-        return tr("Applied homogeneous reflection matrix M_k; composite updated as M_total = M_k * M_prev.");
-    case TransformType::Shearing:
-        return tr("Applied %1 shear (factor %2); composite updated as M_total = M_k * M_prev.")
-            .arg(op.shearAxis == ShearAxis::Horizontal ? tr("horizontal") : tr("vertical"),
-                 formatMatrixNumber(op.shearFactor));
+    case TransformType::Reflection: {
+        QString axisDetail;
+        switch (op.reflectionAxis) {
+        case ReflectionAxis::XAxis:
+            axisDetail = tr("X-axis (y = 0), matrix M_X = [[1,0,0],[0,-1,0],[0,0,1]] (maps (x, y) -> (x, -y))");
+            break;
+        case ReflectionAxis::YAxis:
+            axisDetail = tr("Y-axis (x = 0), matrix M_Y = [[-1,0,0],[0,1,0],[0,0,1]] (maps (x, y) -> (-x, y))");
+            break;
+        case ReflectionAxis::Origin:
+            axisDetail = tr("Origin (0, 0), matrix M_O = [[-1,0,0],[0,-1,0],[0,0,1]] (maps (x, y) -> (-x, -y))");
+            break;
+        case ReflectionAxis::LineYEqualsX:
+            axisDetail = tr("Line y = x, matrix M_{y=x} = [[0,1,0],[1,0,0],[0,0,1]] (swaps (x, y) -> (y, x))");
+            break;
+        }
+        return tr("Step %1: Reflected across %2 using M%3; M_total = M%3 * M_prev (rightmost matrix acts first).")
+            .arg(displayStep)
+            .arg(axisDetail)
+            .arg(opNum);
+    }
+    case TransformType::Shearing: {
+        const QString shearEq = (op.shearAxis == ShearAxis::Horizontal)
+            ? tr("horizontal shear (shx = %1, x' = x + %1*y)").arg(formatMatrixNumber(op.shearFactor))
+            : tr("vertical shear (shy = %1, y' = y + %1*x)").arg(formatMatrixNumber(op.shearFactor));
+        return tr("Step %1: Applied %2 via M%3; M_total = M%3 * M_prev (rightmost matrix acts first).")
+            .arg(displayStep)
+            .arg(shearEq)
+            .arg(opNum);
+    }
     }
     return QStringLiteral("-");
 }

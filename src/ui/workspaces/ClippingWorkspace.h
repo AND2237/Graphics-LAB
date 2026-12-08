@@ -81,6 +81,8 @@ private:
     void updateWindowValidation();
     void invalidateTrace();
     void updateCanvasIdlePreview();
+    void selectStepFromTableRow(int row);
+    void syncStepTableSelection(int row);
     void applyStepToUi(int index);
     void updateMatrixGrid(const Matrix3x3& matrix);
     void populatePointStepTable();
@@ -117,6 +119,7 @@ private:
     QComboBox* m_lineAlgoCombo = nullptr;
 
     // Shared clipping window inputs
+    QLabel* m_windowHeadingLabel = nullptr;
     QDoubleSpinBox* m_winXMinSpin = nullptr;
     QDoubleSpinBox* m_winXMaxSpin = nullptr;
     QDoubleSpinBox* m_winYMinSpin = nullptr;

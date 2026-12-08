@@ -116,6 +116,10 @@ private slots:
 
     // WP-8.3 P0 Example selectors and presets
     void examplePresetsIntegration();
+
+    // WP-8.4 Explanations, formulas, and one-based step numbering
+    void explanationsAndStepNumbering();
+    void clippingTableSelectionSync();
 };
 
 void SmokeTest::windowLaunchesWithDashboard()
@@ -2224,6 +2228,273 @@ void SmokeTest::examplePresetsIntegration()
         QVERIFY(clipWs->hasValidTrace());
         QCOMPARE(clipWs->pointTrace().accepted, ptAccepted[exIdx]);
     }
+}
+
+void SmokeTest::explanationsAndStepNumbering()
+{
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    // 1. Line Drawing: 1-based step label matches PlaybackBar + DDA formula & Bresenham integer rule
+    auto* navRaster = window.findChild<QPushButton*>(QStringLiteral("navBtnRasterization"));
+    QVERIFY(navRaster != nullptr);
+    QTest::mouseClick(navRaster, Qt::LeftButton);
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("rasterizationTabs"));
+    QVERIFY(tabs != nullptr);
+
+    auto* lineWs = qobject_cast<LineDrawingWorkspace*>(tabs->widget(0));
+    QVERIFY(lineWs != nullptr);
+    auto* lineStepLbl = lineWs->findChild<QLabel*>(QStringLiteral("lblStepValue"));
+    auto* linePbLbl = lineWs->playbackBar()->findChild<QLabel*>(QStringLiteral("lblStepCounter"));
+    auto* lineExp = lineWs->findChild<QLabel*>(QStringLiteral("lblStepExplanation"));
+    QVERIFY(lineStepLbl && linePbLbl && lineExp);
+    QCOMPARE(lineStepLbl->text(), QStringLiteral("Step 1 / 8"));
+    QCOMPARE(linePbLbl->text(), QStringLiteral("Step 1 / 8"));
+    QCOMPARE(lineWs->stepTable()->item(0, 0)->text(), QStringLiteral("1"));
+    QCOMPARE(lineWs->stepTable()->item(7, 0)->text(), QStringLiteral("8"));
+    QVERIFY(lineExp->text().contains(QStringLiteral("steps = max(|dx|, |dy|)")));
+
+    lineWs->playbackBar()->nextStep();
+    QCOMPARE(lineStepLbl->text(), QStringLiteral("Step 2 / 8"));
+    QCOMPARE(linePbLbl->text(), QStringLiteral("Step 2 / 8"));
+    QCOMPARE(lineWs->stepTable()->currentRow(), 1);
+
+    // 2. Circle Drawing: Midpoint p0=1-r, Bresenham d0=3-2r distinction, Incremental Polar recurrence
+    tabs->setCurrentIndex(1);
+    auto* circleWs = qobject_cast<CircleDrawingWorkspace*>(tabs->widget(1));
+    QVERIFY(circleWs != nullptr);
+    auto* circleAlgo = circleWs->findChild<QComboBox*>(QStringLiteral("comboCircleAlgorithm"));
+    auto* circleRun = circleWs->findChild<QPushButton*>(QStringLiteral("btnRunCircleAlgorithm"));
+    auto* circleExp = circleWs->findChild<QLabel*>(QStringLiteral("lblStepExplanation"));
+    QVERIFY(circleAlgo && circleRun && circleExp);
+    QCOMPARE(circleWs->stepTable()->item(0, 0)->text(), QStringLiteral("1"));
+    QVERIFY(circleExp->text().contains(QStringLiteral("p0 = 1 - r")));
+
+    circleAlgo->setCurrentIndex(4); // Bresenham
+    QTest::mouseClick(circleRun, Qt::LeftButton);
+    QVERIFY(circleExp->text().contains(QStringLiteral("d0 = 3 - 2r")));
+
+    circleAlgo->setCurrentIndex(2); // Incremental Polar
+    QTest::mouseClick(circleRun, Qt::LeftButton);
+    QVERIFY(circleExp->text().contains(QStringLiteral("cos(Δθ)")));
+
+    // 3. Ellipse Drawing: Midpoint Lecture (6, 4) Region 1, transition, Region 2 & 1-based numbering
+    tabs->setCurrentIndex(2);
+    auto* ellWs = qobject_cast<EllipseDrawingWorkspace*>(tabs->widget(2));
+    QVERIFY(ellWs != nullptr);
+    auto* ellEx = ellWs->findChild<QComboBox*>(QStringLiteral("comboEllipseExample"));
+    auto* ellRun = ellWs->findChild<QPushButton*>(QStringLiteral("btnRunEllipseAlgorithm"));
+    auto* ellExp = ellWs->findChild<QLabel*>(QStringLiteral("lblStepExplanation"));
+    QVERIFY(ellEx && ellRun && ellExp);
+    ellEx->setCurrentIndex(0); // Lecture Midpoint Example (rx=6, ry=4)
+    QTest::mouseClick(ellRun, Qt::LeftButton);
+    QCOMPARE(ellWs->stepTable()->item(0, 0)->text(), QStringLiteral("1"));
+    QVERIFY(ellExp->text().contains(QStringLiteral("p1_0 = ry^2 - rx^2*ry + 0.25*rx^2 = -119")));
+    ellWs->stepTable()->selectRow(4); // Last Region 1 step -> transition note
+    QApplication::processEvents();
+    QVERIFY(ellExp->text().contains(QStringLiteral("2*ry^2*x >= 2*rx^2*y")));
+    QVERIFY(ellExp->text().contains(QStringLiteral("-56")));
+    ellWs->stepTable()->selectRow(5); // First Region 2 step
+    QApplication::processEvents();
+    QVERIFY(ellExp->text().contains(QStringLiteral("Entered Region 2")));
+
+    // 4. Transformations: Reflection axis naming + Composite notation + 1-based steps
+    auto* navTrans = window.findChild<QPushButton*>(QStringLiteral("navBtnTransformations"));
+    QVERIFY(navTrans != nullptr);
+    QTest::mouseClick(navTrans, Qt::LeftButton);
+    auto* transWs = window.findChild<TransformWorkspace*>(QStringLiteral("transformWorkspace"));
+    QVERIFY(transWs != nullptr);
+    auto* transEx = transWs->findChild<QComboBox*>(QStringLiteral("comboTransformExample"));
+    auto* transRun = transWs->findChild<QPushButton*>(QStringLiteral("btnRunTransform"));
+    auto* transExp = transWs->findChild<QLabel*>(QStringLiteral("lblStepExplanation"));
+    auto* transStepLbl = transWs->findChild<QLabel*>(QStringLiteral("lblTransformStepValue"));
+    QVERIFY(transEx && transRun && transExp && transStepLbl);
+
+    transEx->setCurrentIndex(4); // Reflection
+    QTest::mouseClick(transRun, Qt::LeftButton);
+    QCOMPARE(transStepLbl->text(), QStringLiteral("Step 1 / 2"));
+    transWs->playbackBar()->nextStep();
+    QCOMPARE(transStepLbl->text(), QStringLiteral("Step 2 / 2"));
+    QVERIFY(transExp->text().contains(QStringLiteral("X-axis")));
+    QVERIFY(transExp->text().contains(QStringLiteral("M_X")));
+
+    // 5. Clipping & Viewing: Cohen-Sutherland endpoint, Liang-Barsky distinct cases,
+    //    Sutherland-Hodgman boundary format, Point X ∧ Y, and Window-to-Viewport "World Window"
+    auto* navClip = window.findChild<QPushButton*>(QStringLiteral("navBtnClipping"));
+    QVERIFY(navClip != nullptr);
+    QTest::mouseClick(navClip, Qt::LeftButton);
+    auto* clipWs = window.findChild<ClippingWorkspace*>();
+    QVERIFY(clipWs != nullptr);
+    auto* clipWinCard = clipWs->findChild<QFrame*>(QStringLiteral("clipWindowCard"));
+    QVERIFY(clipWinCard != nullptr);
+    auto* clipWinHeading = clipWinCard->findChild<QLabel*>(QStringLiteral("panelHeading"));
+    auto* clipExp = clipWs->findChild<QLabel*>(QStringLiteral("lblStepExplanation"));
+    auto* clipAlgo = clipWs->findChild<QComboBox*>(QStringLiteral("comboLineClipAlgo"));
+    auto* clipRun = clipWs->findChild<QPushButton*>(QStringLiteral("btnRunClipping"));
+    QVERIFY(clipWinHeading && clipExp && clipAlgo && clipRun);
+
+    QCOMPARE(clipWinHeading->text(), QStringLiteral("Clipping Window"));
+    QCOMPARE(clipWs->stepTable()->item(0, 0)->text(), QStringLiteral("1"));
+    clipWs->playbackBar()->nextStep();
+    QVERIFY(clipExp->text().contains(QStringLiteral("replaced endpoint P1")));
+
+    // Liang-Barsky parallel outside rejection vs tEnter > tLeave rejection
+    clipAlgo->setCurrentIndex(1); // Liang-Barsky
+    auto* x1 = clipWs->findChild<QDoubleSpinBox*>(QStringLiteral("spinClipX1"));
+    auto* y1 = clipWs->findChild<QDoubleSpinBox*>(QStringLiteral("spinClipY1"));
+    auto* x2 = clipWs->findChild<QDoubleSpinBox*>(QStringLiteral("spinClipX2"));
+    auto* y2 = clipWs->findChild<QDoubleSpinBox*>(QStringLiteral("spinClipY2"));
+    QVERIFY(x1 && y1 && x2 && y2);
+    x1->setValue(-7.0); y1->setValue(0.0); x2->setValue(-7.0); y2->setValue(4.0);
+    QTest::mouseClick(clipRun, Qt::LeftButton);
+    clipWs->playbackBar()->setCurrentStep(clipWs->stepTable()->rowCount() - 1);
+    QVERIFY(clipExp->text().contains(QStringLiteral("parallel")));
+    QVERIFY(clipExp->text().contains(QStringLiteral("< 0")));
+
+    // tEnter > tLeave rejection (diagonal passing strictly outside top-left corner)
+    x1->setValue(-8.0); y1->setValue(3.0); x2->setValue(-2.0); y2->setValue(9.0);
+    QTest::mouseClick(clipRun, Qt::LeftButton);
+    clipWs->playbackBar()->setCurrentStep(clipWs->stepTable()->rowCount() - 1);
+    QVERIFY(clipExp->text().contains(QStringLiteral("entering parameter exceeds leaving parameter")));
+
+    // Polygon Clipping: Step 2 — Left boundary (x = -5)
+    clipWs->setMode(static_cast<int>(ClippingWorkspace::Mode::Polygon));
+    QCOMPARE(clipWinHeading->text(), QStringLiteral("Clipping Window"));
+    QCOMPARE(clipWs->stepTable()->item(0, 0)->text(), QStringLiteral("1"));
+    clipWs->playbackBar()->nextStep();
+    QVERIFY(clipExp->text().contains(QStringLiteral("Step 2 — Left boundary (x = -5)")));
+
+    // Point Clipping: X ∧ Y
+    clipWs->setMode(static_cast<int>(ClippingWorkspace::Mode::Point));
+    QCOMPARE(clipWinHeading->text(), QStringLiteral("Clipping Window"));
+    QCOMPARE(clipWs->stepTable()->item(2, 1)->text(), QStringLiteral("X ∧ Y"));
+
+    // Window-to-Viewport: World Window title + coefficient derivation + 1-based rows
+    clipWs->setMode(static_cast<int>(ClippingWorkspace::Mode::WindowToViewport));
+    QCOMPARE(clipWinHeading->text(), QStringLiteral("World Window"));
+    QCOMPARE(clipWs->stepTable()->item(0, 0)->text(), QStringLiteral("1"));
+    QCOMPARE(clipWs->stepTable()->item(1, 0)->text(), QStringLiteral("2"));
+    clipWs->playbackBar()->nextStep();
+    QVERIFY(clipExp->text().contains(QStringLiteral("tx = xv_min - sx*xw_min")));
+}
+
+void SmokeTest::clippingTableSelectionSync()
+{
+    MainWindow window;
+    window.resize(1468, 972);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* navClip = window.findChild<QPushButton*>(QStringLiteral("navBtnClipping"));
+    QVERIFY(navClip != nullptr);
+    QTest::mouseClick(navClip, Qt::LeftButton);
+
+    auto* clipWs = window.findChild<ClippingWorkspace*>();
+    QVERIFY(clipWs != nullptr);
+    QTableWidget* table = clipWs->stepTable();
+    PlaybackBar* playback = clipWs->playbackBar();
+    CanvasWidget* canvas = clipWs->canvas();
+    auto* clipExp = clipWs->findChild<QLabel*>(QStringLiteral("lblStepExplanation"));
+    auto* pbCounter = playback->findChild<QLabel*>(QStringLiteral("lblStepCounter"));
+    auto* clipAlgo = clipWs->findChild<QComboBox*>(QStringLiteral("comboLineClipAlgo"));
+    QVERIFY(table && playback && canvas && clipExp && pbCounter && clipAlgo);
+
+    auto clickRow = [table](int row) {
+        const QModelIndex idx = table->model()->index(row, 0);
+        const QPoint center = table->visualRect(idx).center();
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, center);
+    };
+
+    // 1. Cohen-Sutherland: mouse selection (no duplicate stepChanged!) + keyboard Down/Up + Canvas sync
+    QCOMPARE(clipWs->currentMode(), ClippingWorkspace::Mode::Line);
+    QCOMPARE(clipWs->currentLineAlgorithm(), ClipAlgorithm::CohenSutherland);
+    QCOMPARE(table->rowCount(), 4);
+    QCOMPARE(playback->currentStep(), 0);
+    QCOMPARE(table->currentRow(), 0);
+
+    QSignalSpy csSpy(playback, &PlaybackBar::stepChanged);
+    clickRow(2);
+    QCOMPARE(csSpy.count(), 1);
+    QCOMPARE(playback->currentStep(), 2);
+    QCOMPARE(table->currentRow(), 2);
+    QCOMPARE(pbCounter->text(), QStringLiteral("Step 3 / 4"));
+    QVERIFY(clipExp->text().startsWith(QStringLiteral("Step 3:")));
+    QVERIFY(canvas->highlightPoint().has_value());
+    QVERIFY(pointApproxEqual(*canvas->highlightPoint(), *clipWs->lineTrace().steps[2].intersection));
+
+    table->setFocus();
+    QTest::keyClick(table, Qt::Key_Down);
+    QCOMPARE(csSpy.count(), 2);
+    QCOMPARE(playback->currentStep(), 3);
+    QCOMPARE(table->currentRow(), 3);
+    QCOMPARE(pbCounter->text(), QStringLiteral("Step 4 / 4"));
+    QVERIFY(clipExp->text().startsWith(QStringLiteral("Step 4:")));
+
+    QTest::keyClick(table, Qt::Key_Up);
+    QCOMPARE(csSpy.count(), 3);
+    QCOMPARE(playback->currentStep(), 2);
+    QCOMPARE(pbCounter->text(), QStringLiteral("Step 3 / 4"));
+
+    QTest::keyClick(table, Qt::Key_Up);
+    QCOMPARE(csSpy.count(), 4);
+    QCOMPARE(playback->currentStep(), 1);
+    QCOMPARE(pbCounter->text(), QStringLiteral("Step 2 / 4"));
+    QVERIFY(clipExp->text().contains(QStringLiteral("replaced endpoint P1")));
+
+    // 2. Liang-Barsky: mouse click and keyboard navigation
+    clipAlgo->setCurrentIndex(1);
+    QCOMPARE(table->rowCount(), 6);
+    QSignalSpy lbSpy(playback, &PlaybackBar::stepChanged);
+    clickRow(2);
+    QCOMPARE(lbSpy.count(), 1);
+    QCOMPARE(playback->currentStep(), 2);
+    QCOMPARE(pbCounter->text(), QStringLiteral("Step 3 / 6"));
+    QVERIFY(clipExp->text().startsWith(QStringLiteral("Step 3 (Right")));
+
+    table->setFocus();
+    QTest::keyClick(table, Qt::Key_Down);
+    QCOMPARE(lbSpy.count(), 2);
+    QCOMPARE(playback->currentStep(), 3);
+    QCOMPARE(pbCounter->text(), QStringLiteral("Step 4 / 6"));
+    QVERIFY(clipExp->text().startsWith(QStringLiteral("Step 4 (Bottom")));
+
+    // 3. Polygon Clipping: mouse selection + keyboard Down/Up + Canvas output polygon sync
+    clipWs->setMode(static_cast<int>(ClippingWorkspace::Mode::Polygon));
+    QCOMPARE(table->rowCount(), 5);
+    QSignalSpy polySpy(playback, &PlaybackBar::stepChanged);
+    clickRow(1);
+    QCOMPARE(polySpy.count(), 1);
+    QCOMPARE(playback->currentStep(), 1);
+    QCOMPARE(pbCounter->text(), QStringLiteral("Step 2 / 5"));
+    QVERIFY(clipExp->text().startsWith(QStringLiteral("Step 2 — Left boundary")));
+    QCOMPARE(canvas->transformedPolygon().size(), clipWs->polygonTrace().steps[1].outputPolygon.size());
+
+    table->setFocus();
+    QTest::keyClick(table, Qt::Key_Down);
+    QCOMPARE(polySpy.count(), 2);
+    QCOMPARE(playback->currentStep(), 2);
+    QCOMPARE(pbCounter->text(), QStringLiteral("Step 3 / 5"));
+    QVERIFY(clipExp->text().startsWith(QStringLiteral("Step 3 — Right boundary")));
+    QCOMPARE(canvas->transformedPolygon().size(), clipWs->polygonTrace().steps[2].outputPolygon.size());
+
+    // 4. PlaybackBar Next followed immediately by Key_Down keeps keyboard cursor synchronized
+    playback->restart();
+    playback->nextStep();
+    QCOMPARE(playback->currentStep(), 1);
+    QCOMPARE(table->currentRow(), 1);
+    table->setFocus();
+    QTest::keyClick(table, Qt::Key_Down);
+    QCOMPARE(playback->currentStep(), 2);
+    QCOMPARE(pbCounter->text(), QStringLiteral("Step 3 / 5"));
+
+    // 5. Window-to-Viewport: keyboard Down advances from Step 1 to Step 2
+    clipWs->setMode(static_cast<int>(ClippingWorkspace::Mode::WindowToViewport));
+    QCOMPARE(table->rowCount(), 2);
+    table->setFocus();
+    QTest::keyClick(table, Qt::Key_Down);
+    QCOMPARE(playback->currentStep(), 1);
+    QCOMPARE(pbCounter->text(), QStringLiteral("Step 2 / 2"));
 }
 
 QTEST_MAIN(SmokeTest)

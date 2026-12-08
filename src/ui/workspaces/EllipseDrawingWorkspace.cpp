@@ -581,7 +581,7 @@ void EllipseDrawingWorkspace::updateParametersSummary()
         break;
     case EllipseAlgorithm::Midpoint:
         m_summaryLabel->setText(
-            tr("Midpoint Ellipse: center = (%1, %2), rx = %3, ry = %4, p1_0 = %5, p2_0 = %6")
+            tr("Midpoint Ellipse: center = (%1, %2), rx = %3, ry = %4 | p1_0 = ry^2 - rx^2*ry + 0.25*rx^2 = %5 | R1->R2 at 2*ry^2*x >= 2*rx^2*y (p2_0 = %6)")
                 .arg(m_trace.center.x)
                 .arg(m_trace.center.y)
                 .arg(m_trace.rx)
@@ -656,7 +656,7 @@ void EllipseDrawingWorkspace::populateTable()
             return item;
         };
 
-        m_stepTable->setItem(row, 0, makeItem(QString::number(step->stepIndex)));
+        m_stepTable->setItem(row, 0, makeItem(QString::number(step->stepIndex + 1)));
         m_stepTable->setItem(row, 1, makeItem(regionText));
         m_stepTable->setItem(row, 2, makeItem(localText));
         m_stepTable->setItem(row, 3, makeItem(calcText));
@@ -694,7 +694,7 @@ void EllipseDrawingWorkspace::applyStepToUi(int index)
         }
     }
 
-    m_stepValue->setText(tr("%1 (of %2)").arg(current->stepIndex).arg(m_trace.stepCount()));
+    m_stepValue->setText(tr("Step %1 / %2").arg(index + 1).arg(m_trace.stepCount()));
     if (current->region != EllipseRegion::None) {
         m_regionLocalValue->setText(
             QStringLiteral("%1 — (%2, %3)")
@@ -792,8 +792,12 @@ QString EllipseDrawingWorkspace::formatDecisionParameter(double value) const
 
 QString EllipseDrawingWorkspace::buildStepExplanation(const EllipseStep& step) const
 {
+    const int displayStep = step.stepIndex + 1;
+
     if (m_trace.isDegenerate) {
-        return tr("Degenerate ellipse boundary at local (%1, %2) mapped with 4-way symmetry (%3 active pixels) without division by zero.")
+        return tr("Step %1: Degenerate ellipse boundary at local (%2, %3) plotted via 4-way symmetry "
+                  "(%4 unique active pixels) without division by zero.")
+            .arg(displayStep)
             .arg(step.localPoint.x)
             .arg(step.localPoint.y)
             .arg(step.activePixels.size());
@@ -801,50 +805,134 @@ QString EllipseDrawingWorkspace::buildStepExplanation(const EllipseStep& step) c
 
     switch (m_trace.algorithm) {
     case EllipseAlgorithm::DirectCartesian:
-        return tr("Evaluated y = ry * sqrt(1 - x^2/rx^2) = %1 at x = %2, rounded to (%2, %3), and plotted 4-way symmetry.")
+        return tr("Step %1: Evaluated y = ry*sqrt(1 - x^2/rx^2) = %2 at x = %3, rounded to (%3, %4), "
+                  "and plotted 4-way symmetry (%5 unique pixels around (%6, %7)).")
+            .arg(displayStep)
             .arg(QString::number(step.calculatedY.value_or(0.0), 'f', 3))
             .arg(step.localPoint.x)
-            .arg(step.localPoint.y);
+            .arg(step.localPoint.y)
+            .arg(step.activePixels.size())
+            .arg(m_trace.center.x)
+            .arg(m_trace.center.y);
 
     case EllipseAlgorithm::Parametric:
-        return tr("Evaluated x = rx*cos(%1°) = %2 and y = ry*sin(%1°) = %3, rounded to (%4, %5) with 4-way symmetry.")
+        return tr("Step %1 (θ = %2°): Evaluated x = rx*cos(θ) = %3 and y = ry*sin(θ) = %4, "
+                  "rounded to local (%5, %6) with 4-way symmetry (%7 unique pixels).")
+            .arg(displayStep)
             .arg(QString::number(step.angleDegrees.value_or(0.0), 'f', 1))
             .arg(QString::number(step.calculatedX.value_or(0.0), 'f', 3))
             .arg(QString::number(step.calculatedY.value_or(0.0), 'f', 3))
             .arg(step.localPoint.x)
-            .arg(step.localPoint.y);
+            .arg(step.localPoint.y)
+            .arg(step.activePixels.size());
 
     case EllipseAlgorithm::Polar:
-        return tr("At %1°, radial distance r(theta) = %2 gave (%3, %4), rounded to (%5, %6) with 4-way symmetry.")
+        return tr("Step %1 (θ = %2°): Evaluated r(θ) = 1/sqrt(cos^2(θ)/rx^2 + sin^2(θ)/ry^2) = %3, "
+                  "giving (%4, %5) -> local (%6, %7) with 4-way symmetry (%8 unique pixels).")
+            .arg(displayStep)
             .arg(QString::number(step.angleDegrees.value_or(0.0), 'f', 1))
             .arg(QString::number(step.radialDistance.value_or(0.0), 'f', 3))
             .arg(QString::number(step.calculatedX.value_or(0.0), 'f', 3))
             .arg(QString::number(step.calculatedY.value_or(0.0), 'f', 3))
             .arg(step.localPoint.x)
-            .arg(step.localPoint.y);
+            .arg(step.localPoint.y)
+            .arg(step.activePixels.size());
 
     case EllipseAlgorithm::Midpoint: {
         const double pBefore = step.decisionBefore.value_or(0.0);
         const double pAfter = step.decisionAfter.value_or(0.0);
+        const std::int64_t rxSq = static_cast<std::int64_t>(m_trace.rx) * m_trace.rx;
+        const std::int64_t rySq = static_cast<std::int64_t>(m_trace.ry) * m_trace.ry;
+        const std::int64_t dxBefore = step.dx.value_or(0);
+        const std::int64_t dyBefore = step.dy.value_or(0);
+        const std::int64_t lx = step.localPoint.x;
+        const std::int64_t ly = step.localPoint.y;
+
         if (step.region == EllipseRegion::Region1) {
+            const std::int64_t dxNext = dxBefore + 2 * rySq;
+            const std::int64_t dyNext = (pBefore < 0.0) ? dyBefore : (dyBefore - 2 * rxSq);
+            const QString initNote = (step.stepIndex == 0)
+                ? tr("Start (0, %1), p1_0 = ry^2 - rx^2*ry + 0.25*rx^2 = %2. ")
+                      .arg(m_trace.ry)
+                      .arg(formatDecisionParameter(m_trace.initialP1))
+                : QString();
             const QString branch = (pBefore < 0.0)
-                ? tr("p1 < 0 -> choose E (x+1, y)")
-                : tr("p1 >= 0 -> choose SE (x+1, y-1)");
-            return tr("Region 1 (dx=%1 < dy=%2): plotted (%3, %4). Prior p1 = %5 (%6); updated p1 = %7.")
-                .arg(step.dx.value_or(0))
-                .arg(step.dy.value_or(0))
-                .arg(step.localPoint.x)
-                .arg(step.localPoint.y)
-                .arg(formatDecisionParameter(pBefore), branch, formatDecisionParameter(pAfter));
+                ? tr("p1 = %1 < 0 -> choose E (%2, %3), p1_next = p1 + dx_next + ry^2 = %1 + %4 + %5 = %6")
+                      .arg(formatDecisionParameter(pBefore))
+                      .arg(lx + 1)
+                      .arg(ly)
+                      .arg(dxNext)
+                      .arg(rySq)
+                      .arg(formatDecisionParameter(pAfter))
+                : tr("p1 = %1 >= 0 -> choose SE (%2, %3), p1_next = p1 + dx_next - dy_next + ry^2 = %1 + %4 - %5 + %6 = %7")
+                      .arg(formatDecisionParameter(pBefore))
+                      .arg(lx + 1)
+                      .arg(ly - 1)
+                      .arg(dxNext)
+                      .arg(dyNext)
+                      .arg(rySq)
+                      .arg(formatDecisionParameter(pAfter));
+
+            const EllipseStep* nextStep = m_trace.stepAt(step.stepIndex + 1);
+            const QString transitionNote = (nextStep && nextStep->region == EllipseRegion::Region2 && m_trace.initialP2.has_value())
+                ? tr(" After this update 2*ry^2*x >= 2*rx^2*y, transitioning to Region 2 at (%1, %2) with "
+                     "p2_0 = ry^2*(x+0.5)^2 + rx^2*(y-1)^2 - rx^2*ry^2 = %3.")
+                      .arg(nextStep->localPoint.x)
+                      .arg(nextStep->localPoint.y)
+                      .arg(formatDecisionParameter(*m_trace.initialP2))
+                : QString();
+
+            return tr("Step %1 [Region 1: 2*ry^2*x=%2 < 2*rx^2*y=%3]: %4Plotted (%5, %6) via 4-way symmetry "
+                      "(%7 unique; diagonal symmetry invalid when rx != ry). %8.%9")
+                .arg(displayStep)
+                .arg(dxBefore)
+                .arg(dyBefore)
+                .arg(initNote)
+                .arg(lx)
+                .arg(ly)
+                .arg(step.activePixels.size())
+                .arg(branch, transitionNote);
         }
 
+        const std::int64_t dyNext = dyBefore - 2 * rxSq;
+        const std::int64_t dxNext = (pBefore > 0.0) ? dxBefore : (dxBefore + 2 * rySq);
+        const EllipseStep* prevStep = m_trace.stepAt(step.stepIndex - 1);
+        const bool firstR2 = (!prevStep || prevStep->region != EllipseRegion::Region2);
+        const QString r2InitNote = firstR2 && m_trace.initialP2.has_value()
+            ? tr("Entered Region 2 (2*ry^2*x=%1 >= 2*rx^2*y=%2) at (%3, %4) with "
+                 "p2_0 = ry^2*(x+0.5)^2 + rx^2*(y-1)^2 - rx^2*ry^2 = %5. ")
+                  .arg(dxBefore)
+                  .arg(dyBefore)
+                  .arg(lx)
+                  .arg(ly)
+                  .arg(formatDecisionParameter(*m_trace.initialP2))
+            : QString();
         const QString branch = (pBefore > 0.0)
-            ? tr("p2 > 0 -> choose S (x, y-1)")
-            : tr("p2 <= 0 -> choose SE (x+1, y-1)");
-        return tr("Region 2 (y >= 0): plotted (%1, %2). Prior p2 = %3 (%4); updated p2 = %5.")
-            .arg(step.localPoint.x)
-            .arg(step.localPoint.y)
-            .arg(formatDecisionParameter(pBefore), branch, formatDecisionParameter(pAfter));
+            ? tr("p2 = %1 > 0 -> choose S (%2, %3), p2_next = p2 + rx^2 - dy_next = %1 + %4 - %5 = %6")
+                  .arg(formatDecisionParameter(pBefore))
+                  .arg(lx)
+                  .arg(ly - 1)
+                  .arg(rxSq)
+                  .arg(dyNext)
+                  .arg(formatDecisionParameter(pAfter))
+            : tr("p2 = %1 <= 0 -> choose SE (%2, %3), p2_next = p2 + dx_next - dy_next + rx^2 = %1 + %4 - %5 + %6 = %7")
+                  .arg(formatDecisionParameter(pBefore))
+                  .arg(lx + 1)
+                  .arg(ly - 1)
+                  .arg(dxNext)
+                  .arg(dyNext)
+                  .arg(rxSq)
+                  .arg(formatDecisionParameter(pAfter));
+
+        return tr("Step %1 [Region 2: dx=%2 >= dy=%3, y>=0]: %4Plotted (%5, %6) via 4-way symmetry (%7 unique). %8.")
+            .arg(displayStep)
+            .arg(dxBefore)
+            .arg(dyBefore)
+            .arg(r2InitNote)
+            .arg(lx)
+            .arg(ly)
+            .arg(step.activePixels.size())
+            .arg(branch);
     }
     }
 

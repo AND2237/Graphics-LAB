@@ -542,7 +542,7 @@ void CircleDrawingWorkspace::updateParametersSummary()
         break;
     case CircleAlgorithm::IncrementalPolar:
         m_summaryLabel->setText(
-            tr("Incremental Polar: center = (%1, %2), r = %3, rotation step = %4°, samples = %5")
+            tr("Incremental Polar: center = (%1, %2), r = %3, rotation Δθ = %4° recurrence, samples = %5")
                 .arg(m_trace.center.x)
                 .arg(m_trace.center.y)
                 .arg(m_trace.radius)
@@ -551,7 +551,7 @@ void CircleDrawingWorkspace::updateParametersSummary()
         break;
     case CircleAlgorithm::Midpoint:
         m_summaryLabel->setText(
-            tr("Midpoint Circle: center = (%1, %2), r = %3, p0 = 1 - r = %4, octant steps = %5")
+            tr("Midpoint Circle: center = (%1, %2), r = %3, p0 = 1 - r = %4, octant steps (E/SE) = %5")
                 .arg(m_trace.center.x)
                 .arg(m_trace.center.y)
                 .arg(m_trace.radius)
@@ -560,7 +560,7 @@ void CircleDrawingWorkspace::updateParametersSummary()
         break;
     case CircleAlgorithm::Bresenham:
         m_summaryLabel->setText(
-            tr("Bresenham Circle: center = (%1, %2), r = %3, d0 = 3 - 2r = %4, octant steps = %5")
+            tr("Bresenham Circle: center = (%1, %2), r = %3, d0 = 3 - 2r = %4, octant steps (E/SE) = %5")
                 .arg(m_trace.center.x)
                 .arg(m_trace.center.y)
                 .arg(m_trace.radius)
@@ -610,7 +610,7 @@ void CircleDrawingWorkspace::populateTable()
             return item;
         };
 
-        m_stepTable->setItem(row, 0, makeItem(QString::number(step->stepIndex)));
+        m_stepTable->setItem(row, 0, makeItem(QString::number(step->stepIndex + 1)));
         m_stepTable->setItem(row, 1, makeItem(localText));
         m_stepTable->setItem(row, 2, makeItem(calcText));
         m_stepTable->setItem(row, 3, makeItem(pBeforeText));
@@ -647,7 +647,7 @@ void CircleDrawingWorkspace::applyStepToUi(int index)
         }
     }
 
-    m_stepValue->setText(tr("%1 (of %2)").arg(current->stepIndex).arg(m_trace.stepCount()));
+    m_stepValue->setText(tr("Step %1 / %2").arg(index + 1).arg(m_trace.stepCount()));
     m_localPointValue->setText(
         QStringLiteral("(%1, %2)").arg(current->localPoint.x).arg(current->localPoint.y));
     m_algorithmValue->setText(algorithmDisplayName(m_trace.algorithm));
@@ -713,66 +713,133 @@ QString CircleDrawingWorkspace::movementDisplayName(CircleMove movement) const
 
 QString CircleDrawingWorkspace::buildStepExplanation(const CircleStep& step) const
 {
+    const int displayStep = step.stepIndex + 1;
+
     switch (m_trace.algorithm) {
     case CircleAlgorithm::DirectCartesian:
-        return tr("Evaluated y = sqrt(r^2 - x^2) = %1 at x = %2, rounded to (%2, %3), "
-                  "and applied 8-way symmetry (%4 active pixels).")
+        return tr("Step %1: Evaluated y = sqrt(r^2 - x^2) = %2 at x = %3, rounded to local (%3, %4), "
+                  "translated by center (%5, %6), and plotted 8-way symmetry (%7 unique pixels).")
+            .arg(displayStep)
             .arg(QString::number(step.calculatedY.value_or(0.0), 'f', 3))
             .arg(step.localPoint.x)
             .arg(step.localPoint.y)
+            .arg(m_trace.center.x)
+            .arg(m_trace.center.y)
             .arg(step.activePixels.size());
 
     case CircleAlgorithm::Polar:
-        return tr("Evaluated x = r*cos(%1°) = %2 and y = r*sin(%1°) = %3, rounded to local (%4, %5).")
+        return tr("Step %1: At θ = %2°, x = r*cos(θ) = %3 and y = r*sin(θ) = %4; rounded to local (%5, %6) "
+                  "and translated by center (%7, %8) -> (%9, %10).")
+            .arg(displayStep)
             .arg(QString::number(step.angleDegrees.value_or(0.0), 'f', 1))
             .arg(QString::number(step.calculatedX.value_or(0.0), 'f', 3))
             .arg(QString::number(step.calculatedY.value_or(0.0), 'f', 3))
             .arg(step.localPoint.x)
-            .arg(step.localPoint.y);
+            .arg(step.localPoint.y)
+            .arg(m_trace.center.x)
+            .arg(m_trace.center.y)
+            .arg(m_trace.center.x + step.localPoint.x)
+            .arg(m_trace.center.y + step.localPoint.y);
 
-    case CircleAlgorithm::IncrementalPolar:
+    case CircleAlgorithm::IncrementalPolar: {
+        const int worldX = m_trace.center.x + step.localPoint.x;
+        const int worldY = m_trace.center.y + step.localPoint.y;
         if (step.movement == CircleMove::Start) {
-            return tr("Started rotation at angle 0.0° with (x, y) = (%1, %2), translated to center (%3, %4).")
-                .arg(step.localPoint.x)
-                .arg(step.localPoint.y)
+            return tr("Step %1: Initialized unrounded vector (x0, y0) = (r, 0) = (%2, 0) at 0.0°, "
+                      "translated by center (%3, %4) to (%5, %6). Subsequent points use rotation Δθ = %7°: "
+                      "x_{k+1} = x_k*cos(Δθ) - y_k*sin(Δθ), y_{k+1} = x_k*sin(Δθ) + y_k*cos(Δθ).")
+                .arg(displayStep)
+                .arg(m_trace.radius)
                 .arg(m_trace.center.x)
-                .arg(m_trace.center.y);
+                .arg(m_trace.center.y)
+                .arg(worldX)
+                .arg(worldY)
+                .arg(QString::number(m_trace.deltaThetaDegrees, 'f', 1));
         }
-        return tr("Incremental rotation step to %1° yielded (%2, %3), rounded to local (%4, %5).")
-            .arg(QString::number(step.angleDegrees.value_or(0.0), 'f', 1))
-            .arg(QString::number(step.calculatedX.value_or(0.0), 'f', 3))
-            .arg(QString::number(step.calculatedY.value_or(0.0), 'f', 3))
+        const CircleStep* prev = m_trace.stepAt(step.stepIndex - 1);
+        const QString px = QString::number(prev && prev->calculatedX.has_value() ? *prev->calculatedX : 0.0, 'f', 3);
+        const QString py = QString::number(prev && prev->calculatedY.has_value() ? *prev->calculatedY : 0.0, 'f', 3);
+        return tr("Step %1 (θ = %2°): Rotated unrounded (%3, %4) by Δθ = %5° via "
+                  "x_{k} = x_{k-1}cos(Δθ) - y_{k-1}sin(Δθ) = %6 and "
+                  "y_{k} = x_{k-1}sin(Δθ) + y_{k-1}cos(Δθ) = %7; rounded to local (%8, %9) "
+                  "+ center (%10, %11) -> (%12, %13).")
+            .arg(displayStep)
+            .arg(QString::number(step.angleDegrees.value_or(0.0), 'f', 1),
+                 px,
+                 py,
+                 QString::number(m_trace.deltaThetaDegrees, 'f', 1),
+                 QString::number(step.calculatedX.value_or(0.0), 'f', 3),
+                 QString::number(step.calculatedY.value_or(0.0), 'f', 3))
             .arg(step.localPoint.x)
-            .arg(step.localPoint.y);
+            .arg(step.localPoint.y)
+            .arg(m_trace.center.x)
+            .arg(m_trace.center.y)
+            .arg(worldX)
+            .arg(worldY);
+    }
 
     case CircleAlgorithm::Midpoint: {
         const std::int64_t pBefore = step.decisionBefore.value_or(0);
         const std::int64_t pAfter = step.decisionAfter.value_or(0);
+        const std::int64_t lx = step.localPoint.x;
+        const std::int64_t ly = step.localPoint.y;
+        const QString initNote = (step.stepIndex == 0)
+            ? tr("Initialized (x, y) = (0, %1) and p0 = 1 - r = %2. ").arg(m_trace.radius).arg(m_trace.initialDecisionParameter)
+            : QString();
         const QString branch = (pBefore < 0)
-            ? tr("p < 0 -> choose E (x+1, y)")
-            : tr("p >= 0 -> choose SE (x+1, y-1)");
-        return tr("Plotted 8-way symmetry for (%1, %2) (%3 active). Prior p = %4 (%5); updated p = %6.")
-            .arg(step.localPoint.x)
-            .arg(step.localPoint.y)
+            ? tr("p = %1 < 0 -> select E (%2, %3), p_next = p + 2x + 3 = %1 + 2(%4) + 3 = %5")
+                  .arg(pBefore)
+                  .arg(lx + 1)
+                  .arg(ly)
+                  .arg(lx)
+                  .arg(pAfter)
+            : tr("p = %1 >= 0 -> select SE (%2, %3), p_next = p + 2(x - y) + 5 = %1 + 2(%4 - %5) + 5 = %6")
+                  .arg(pBefore)
+                  .arg(lx + 1)
+                  .arg(ly - 1)
+                  .arg(lx)
+                  .arg(ly)
+                  .arg(pAfter);
+        return tr("Step %1: %2Plotted (%3, %4) across 8 octants (%5 unique active; axis/diagonal duplicates removed). %6.")
+            .arg(displayStep)
+            .arg(initNote)
+            .arg(lx)
+            .arg(ly)
             .arg(step.activePixels.size())
-            .arg(pBefore)
-            .arg(branch)
-            .arg(pAfter);
+            .arg(branch);
     }
 
     case CircleAlgorithm::Bresenham: {
         const std::int64_t dBefore = step.decisionBefore.value_or(0);
         const std::int64_t dAfter = step.decisionAfter.value_or(0);
+        const std::int64_t lx = step.localPoint.x;
+        const std::int64_t ly = step.localPoint.y;
+        const QString initNote = (step.stepIndex == 0)
+            ? tr("Initialized (x, y) = (0, %1) with Bresenham's d0 = 3 - 2r = %2 (distinct from Midpoint's p0 = 1 - r). ")
+                  .arg(m_trace.radius)
+                  .arg(m_trace.initialDecisionParameter)
+            : QString();
         const QString branch = (dBefore < 0)
-            ? tr("d < 0 -> choose E (d + 4x + 6)")
-            : tr("d >= 0 -> choose SE (d + 4(x-y) + 10, y-1)");
-        return tr("Plotted 8-way symmetry for (%1, %2) (%3 active). Prior d = %4 (%5); updated d = %6.")
-            .arg(step.localPoint.x)
-            .arg(step.localPoint.y)
+            ? tr("d = %1 < 0 -> select E (%2, %3), d_next = d + 4x + 6 = %1 + 4(%4) + 6 = %5")
+                  .arg(dBefore)
+                  .arg(lx + 1)
+                  .arg(ly)
+                  .arg(lx)
+                  .arg(dAfter)
+            : tr("d = %1 >= 0 -> select SE (%2, %3), d_next = d + 4(x - y) + 10 = %1 + 4(%4 - %5) + 10 = %6")
+                  .arg(dBefore)
+                  .arg(lx + 1)
+                  .arg(ly - 1)
+                  .arg(lx)
+                  .arg(ly)
+                  .arg(dAfter);
+        return tr("Step %1: %2Plotted (%3, %4) via 8-way symmetry (%5 unique active; duplicates removed). %6.")
+            .arg(displayStep)
+            .arg(initNote)
+            .arg(lx)
+            .arg(ly)
             .arg(step.activePixels.size())
-            .arg(dBefore)
-            .arg(branch)
-            .arg(dAfter);
+            .arg(branch);
     }
     }
 
