@@ -104,12 +104,3 @@ To run the packaged application on Windows x64:
 1. Extract the entire `GRAPHICS_LAB_Windows_Release_0.1.0.zip` archive to a folder.
 2. Keep `graphics_lab.exe` together with all DLLs and plugin directories (`platforms\qwindows.dll`, `styles\`, `imageformats\`, etc.).
 3. Double-click `graphics_lab.exe`.
-
----
-
-## Documentation
-
-- [User Guide (English & فارسی)](docs/USER_GUIDE.md)
-- [University Presentation Guide (فارسی)](docs/PRESENTATION_GUIDE_FA.md)
-- [Release Manifest & Verification Report](docs/RELEASE_MANIFEST.md)
-- [Implementation Plan v1.0](GRAPHICS_LAB_Implementation_Plan_v1.0.pdf)
